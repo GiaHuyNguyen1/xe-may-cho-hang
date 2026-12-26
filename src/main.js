@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const { Sim: Game, LEVELS, TUNE, VEHICLES, START_X, DT, groundY, clearance } = window.Sim;
-  const Shop = window.Shop;
+  const { Shop, Save } = window;
   const $ = (id) => document.getElementById(id);
   const canvas = $('c'), ctx = canvas.getContext('2d');
   const INK = '#2b2320';
@@ -21,17 +21,17 @@
   const cam = { x: START_X, y: 1, scale: 100, px: 0, py: 0 };
   const view = { w: 0, h: 0 };
 
-  const PURSE_KEY = 'cho-hang-purse';
-  let purse = Shop.newPurse();
-  try { purse = Shop.readPurse(localStorage.getItem(PURSE_KEY)); } catch { /* private mode: nothing saved */ }
-  function savePurse() { try { localStorage.setItem(PURSE_KEY, JSON.stringify(purse)); } catch { /* private mode */ } }
+  let purse = Shop.newPurse(), best = LEVELS.map(() => 0); // best pay per road
+  try {
+    const saved = Save.load(localStorage, LEVELS.length);
+    ({ purse, best } = saved);
+    $('newer').hidden = !saved.newer;
+  } catch { /* private mode: nothing saved */ }
+  function save() { try { Save.write(localStorage, { purse, best }); } catch { /* private mode */ } }
 
   const one = (n) => n.toFixed(1).replace('.', ',');
   const percent = (n) => Math.round(n * 100) + '%';
   const money = (k) => k.toLocaleString('vi-VN') + 'k';
-  const bestKey = (i) => 'cho-hang-best-' + i;
-  function best(i) { try { return Number(localStorage.getItem(bestKey(i))) || 0; } catch { return 0; } }
-  function saveBest(i, v) { try { localStorage.setItem(bestKey(i), v); } catch { /* private mode: no record */ } }
 
   // ---- phases ----
   function open(index, keepStack) {
@@ -198,7 +198,7 @@
 
   function drawTray() {
     $('levels').replaceChildren(...LEVELS.map((l, i) => {
-      const top = best(i), fits = Shop.fits(l, purse.car);
+      const top = best[i], fits = Shop.fits(l, purse.car);
       const b = button(`${i + 1}. ${l.name}${!fits ? ' · xe không vào được' : top ? ' · ' + money(top) : ''}`, () => open(i));
       b.className = i === levelIndex ? 'on' : '';
       b.disabled = !fits;
@@ -235,14 +235,14 @@
   function endDay() {
     const day = Shop.endDay(purse, sim);
     const r = sim.result();
-    const record = r.total > best(levelIndex);
-    if (record) saveBest(levelIndex, r.total);
+    const record = r.total > best[levelIndex];
+    if (record) best[levelIndex] = r.total;
     $('r-title').textContent = day.lost ? `Vỡ nợ ở ngày ${day.day}` : r.flipped ? 'Lật xe!' : r.delivered === 0 ? 'Tới nơi tay không'
       : r.delivered === r.loaded ? 'Giao đủ hàng!' : `Giao được ${r.delivered}/${r.loaded} món`;
     $('r-note').textContent = day.lost ? 'Đang nợ mà lại tới kỳ đóng tiền nhà, tiền học. Phải làm lại từ đầu.'
       : day.money < 0 ? `Đang nợ. Phải hết nợ trước kỳ đóng tiền ngày ${Shop.bills(purse.day).due}, không là vỡ nợ.`
       : r.flipped ? 'Hàng đổ hết ra đường, chuyến này không có tiền.'
-      : record ? 'Kỷ lục mới của tuyến này.' : `Kỷ lục của tuyến: ${money(best(levelIndex))}.`;
+      : record ? 'Kỷ lục mới của tuyến này.' : `Kỷ lục của tuyến: ${money(best[levelIndex])}.`;
     const rows = [['Tiền hàng', r.base]];
     if (!r.flipped) {
       const time = `(${one(r.time)}s)`;
@@ -261,7 +261,7 @@
       return tr;
     }));
     if (day.lost) purse = Shop.newPurse();
-    savePurse();
+    save();
     $('restart').hidden = !day.lost;
     $('again').hidden = $('repack').hidden = $('r-market').hidden = day.lost;
     $('next').hidden = day.lost || levelIndex === LEVELS.length - 1;
@@ -288,7 +288,7 @@
   function drawMarket() {
     const focused = document.activeElement && document.activeElement.dataset.key;
     const trade = (label, key, act, stop) => {
-      const b = button(label, () => { if (act()) { savePurse(); drawMarket(); } });
+      const b = button(label, () => { if (act()) { save(); drawMarket(); } });
       b.dataset.key = key;
       b.disabled = !!stop;
       return b;
@@ -671,6 +671,7 @@
   $('restart').onclick = () => open(0);
   $('repack').onclick = () => open(levelIndex, true);
   $('next').onclick = () => open(levelIndex + 1);
+  $('reload').onclick = () => location.reload();
   $('keys').textContent = matchMedia('(pointer: coarse)').matches
     ? 'Giữ nửa phải màn hình: ga · nửa trái: phanh' : '→ hoặc D: ga · ← hoặc A: phanh · F: uống nước';
 

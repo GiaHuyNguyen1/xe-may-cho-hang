@@ -41,16 +41,12 @@
     return { day: 1, money: PRICES.startMoney, energy: 1, water: 1, straps: 0, workers: 0, car: 'xemay', cars: { xemay: newCar('xemay') } };
   }
 
-  // A saved purse, or a new one when the save is missing or damaged.
-  function readPurse(text) {
-    try {
-      const p = JSON.parse(text);
-      const numbers = [p.day, p.money, p.energy, p.water, p.straps, p.workers];
-      const cars = Object.entries(p.cars);
-      if (numbers.every(Number.isFinite) && p.cars[p.car]
-        && cars.every(([id, c]) => CARS[id] && c.count >= 1 && Number.isFinite(c.fuel))) return p;
-    } catch { /* fall through */ }
-    return newPurse();
+  // Tells a purse the game can run on from a missing or damaged one (see save.js).
+  function isPurse(p) {
+    if (!p || !p.cars) return false;
+    const numbers = [p.day, p.money, p.energy, p.water, p.straps, p.workers];
+    return numbers.every(Number.isFinite) && !!p.cars[p.car]
+      && Object.entries(p.cars).every(([id, c]) => CARS[id] && c && c.count >= 1 && Number.isFinite(c.fuel));
   }
 
   // What the current vehicle and rider take on a trip (see KIT in sim.js).
@@ -140,5 +136,5 @@
     return { day, trip, crew, paid, lost, money: p.money };
   }
 
-  return { PRICES, CARS, newPurse, readPurse, kit, goods, buy, hire, fire, ride, fits, idleCars, bills, endDay };
+  return { PRICES, CARS, newPurse, isPurse, kit, goods, buy, hire, fire, ride, fits, idleCars, bills, endDay };
 });
