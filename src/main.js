@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const { Sim: Game, LEVELS, TUNE, VEHICLES, START_X, DT, groundY, clearance } = window.Sim;
-  const { Shop, Save } = window;
+  const { Shop, Save, Art } = window;
   const $ = (id) => document.getElementById(id);
   const canvas = $('c'), ctx = canvas.getContext('2d');
   const INK = '#2b2320';
@@ -213,7 +213,7 @@
       const s = document.createElement('small');
       s.textContent = `${money(def.price)} · ${def.mass} kg · còn ${free.length}/${all.length}`;
       b.append(s);
-      b.style.borderLeftColor = def.color;
+      b.style.backgroundImage = `url(${Art.url(type)})`;
       b.disabled = !free.length;
       b.className = held !== null && sim.cargo[held].type === type && !tying ? 'on' : '';
       return b;
@@ -380,142 +380,207 @@
   }
   function line(x1, y1, x2, y2) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
   // Text inside the world transform, which has y pointing up.
-  function text(str, x, y, size, fill, align = 'center') {
+  // halo: a light edge, for words that stand in front of the street.
+  function text(str, x, y, size, fill, align = 'center', halo = false) {
     ctx.save(); ctx.translate(x, y); ctx.scale(0.01, -0.01);
     ctx.font = `700 ${size * 100}px system-ui, sans-serif`;
     ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillStyle = fill;
+    if (halo) { ctx.lineWidth = size * 22; ctx.strokeStyle = '#fff8ea'; ctx.strokeText(str, 0, 0); }
     ctx.fillText(str, 0, 0); ctx.restore();
   }
 
   function drawItemShape(def) {
     if (def.r) { disc(0, 0, def.r, def.color); line(0, 0, def.r, 0); return; }
     rect(0, 0, def.w, def.h, def.color);
-    // Mark the top side, so a turned or rolling item is easy to read.
-    ctx.fillStyle = 'rgba(43,35,32,.25)';
-    ctx.fillRect(-def.w / 2, def.h / 2 - 0.05, def.w, 0.05);
+  }
+  const drawItem = (item) => Art.draw(ctx, item.type) || drawItemShape(item.def);
+
+  // The shapes of the physics, for the moment before the pictures are there.
+  function drawCarShapes({ frame, rack, rider }) {
+    rect(frame.x, 0, frame.hw * 2, frame.hh * 2, '#6b5f58');
+    rect(rack.x, rack.top - 0.04, rack.half * 2, 0.08, '#a98f6b');
+    rect(rider.x, rider.y, rider.hw * 2, rider.hh * 2, '#2f7f79');
   }
 
-  function drawRider({ x, y, hw, hh }) {
-    rect(x, y - 0.12, hw * 2, hh * 2 - 0.24, '#2f7f79');
-    disc(x + 0.02, y + 0.3, 0.16, '#f0c39a');
-    ctx.beginPath(); ctx.arc(x + 0.02, y + 0.32, 0.18, 0, Math.PI); ctx.closePath();
-    ctx.fillStyle = '#f2c12e'; ctx.fill(); ctx.stroke();
+  // A soft round spot, for shadows and dust.
+  function blob(x, y, rx, ry, rgb, alpha) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(rx, ry);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    g.addColorStop(0, `rgba(${rgb},${alpha})`); g.addColorStop(0.55, `rgba(${rgb},${alpha * 0.65})`); g.addColorStop(1, `rgba(${rgb},0)`);
+    ctx.fillStyle = g; ctx.fillRect(-1, -1, 2, 2); ctx.restore();
   }
+  const SHADE = '20,12,18', DUST = '226,202,170';
+  const ground = (x) => groundY(sim.level, x);
 
-  // Floor and end walls of the place where cargo goes, as they are in the physics.
-  function drawRack({ x, half, top, rear, front }, fill) {
-    rect(x, top - 0.04, half * 2, 0.08, fill);
-    if (rear) rect(x - half, top - 0.04 + rear / 2, 0.06, rear, fill);
-    if (front) rect(x + half, top - 0.04 + front / 2, 0.06, front, fill);
-  }
-
-  const BODIES = {
-    xemay({ rack, rider }) {
-      ctx.lineWidth = 0.05;
-      line(0.62, 0.5, 0.9, -0.28);
-      line(-0.5, 0, -0.85, -0.28);
-      ctx.lineWidth = 0.025;
-      rect(0.05, 0, 1.5, 0.2, '#c0392b');
-      rect(0.17, 0.16, 0.4, 0.12, INK);
-      drawRack(rack, '#7a6a5f');
-      rect(0.62, 0.35, 0.1, 0.5, '#c0392b');
-      ctx.lineWidth = 0.07;
-      line(rider.x + 0.05, 0.7, 0.62, 0.62);
-      line(rider.x, 0.25, 0.45, 0.05);
-      ctx.lineWidth = 0.025;
-      drawRider(rider);
-    },
-    bagac({ frame, rack, rider, wheels }) {
-      ctx.lineWidth = 0.05;
-      line(0.9, 0.5, wheels.front, -0.28);
-      ctx.lineWidth = 0.025;
-      rect(frame.x, 0, frame.hw * 2, frame.hh * 2, '#2d6a9f');
-      rect(rider.x, 0.16, 0.4, 0.12, INK);
-      drawRack(rack, '#5b87ab');
-      rect(0.9, 0.35, 0.1, 0.5, '#2d6a9f');
-      ctx.lineWidth = 0.07;
-      line(rider.x + 0.05, 0.7, 0.9, 0.62);
-      line(rider.x, 0.25, 0.72, 0.05);
-      ctx.lineWidth = 0.025;
-      drawRider(rider);
-    },
-    tai: (car) => drawTruck(car, '#3f7d4e', '#86a98c'),
-    ben: (car) => drawTruck(car, '#d9822b', '#c7a36b'),
-  };
-
-  function drawTruck({ frame, rack, rider: cab }, paint, bed) {
-    rect(frame.x, 0, frame.hw * 2, frame.hh * 2, INK);
-    rect(rack.x, (rack.top - 0.08 + frame.hh) / 2, rack.half * 1.7, rack.top - 0.08 - frame.hh, '#6b5f58');
-    drawRack(rack, bed);
-    rect(cab.x, cab.y, cab.hw * 2, cab.hh * 2, paint);
-    rect(cab.x + cab.hw * 0.25, cab.y + cab.hh * 0.45, cab.hw * 1.2, cab.hh * 0.7, '#cfe6ee');
-    disc(cab.x + cab.hw * 0.2, cab.y + cab.hh * 0.35, 0.14, '#f0c39a');
-    rect(cab.x + cab.hw, cab.y - cab.hh * 0.6, 0.08, 0.16, '#f2c12e');
-  }
+  // Wheel picture, its radius in metres, and whether the front one is behind the body.
+  const WHEELS = { xemay: ['banh', 0.3], bagac: ['lop', 0.48, true], tai: ['lop', 0.48], ben: ['lop', 0.48] };
 
   function drawVehicle() {
-    at(sim.chassis, () => BODIES[sim.kit.vehicle](sim.car));
-    const { r } = sim.car.wheels;
-    for (const w of [sim.rear, sim.front]) at(w.body, () => {
-      disc(0, 0, r, '#3a322e'); disc(0, 0, r * 0.55, '#cfc6bb');
-      line(-r * 0.5, 0, r * 0.5, 0); line(0, -r * 0.5, 0, r * 0.5);
+    const { vehicle } = sim.kit, { r, rear, front } = sim.car.wheels, [tyre, size, frontBehind] = WHEELS[vehicle];
+    const p = sim.chassis.getPosition();
+    ctx.save(); ctx.translate(p.x, ground(p.x)); ctx.rotate(sim.chassis.getAngle());
+    blob((rear + front) / 2, -0.09, (front - rear) / 2 + 2.2 * r, 0.17, SHADE, 0.85); ctx.restore();
+    const wheel = (w) => at(w.body, () => {
+      ctx.scale(r / size, r / size);
+      if (!Art.draw(ctx, tyre)) disc(0, 0, size, '#3a322e');
     });
+    for (const w of [sim.rear, sim.front]) {
+      const { x, y } = w.body.getPosition();
+      if (y - ground(x) < r + 0.15) blob(x, ground(x) - 0.02, r, 0.06, SHADE, 0.8);
+    }
+    const behind = vehicle === 'xemay' ? [sim.rear, sim.front] : frontBehind ? [sim.front] : [];
+    behind.forEach(wheel);
+    at(sim.chassis, () => { if (!Art.draw(ctx, vehicle)) drawCarShapes(sim.car); });
+    [sim.rear, sim.front].filter((w) => !behind.includes(w)).forEach(wheel);
+
+    const speed = sim.chassis.getLinearVelocity().x, back = sim.rear.body.getPosition();
+    if (speed > 2 && back.y - ground(back.x) < r + 0.1) for (let i = 0; i < 6; i++) {
+      const age = (now * 1.5 + i / 6) % 1, puff = r * (0.35 + age * 0.8);
+      blob(back.x - r - age * speed * 0.2, ground(back.x) + 0.02 + age * 0.2, puff, puff, DUST, 0.3 * (1 - age) * Math.min(1, speed / 7));
+    }
   }
 
-  function drawBackdrop() {
-    ctx.fillStyle = '#f6d9a8'; ctx.fillRect(0, 0, view.w, view.h);
-    // Tube houses, moving slower than the road.
-    const colors = ['#eec58a', '#e9b98a', '#f0cf9c', '#e3b27f'];
-    const unit = cam.scale * 0.5, offset = cam.x * 0.4;
-    const base = cam.py + 4;
-    for (let i = Math.floor(offset / 3) - 6; i < offset / 3 + view.w / (unit * 3) + 6; i++) {
-      const n = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
-      const h = (4 + n * 5) * unit, x = cam.px + (i * 3 - offset) * unit;
-      ctx.fillStyle = colors[Math.floor(n * 4)];
-      ctx.fillRect(x, base - h, 3 * unit + 1, h);
-      ctx.fillStyle = 'rgba(43,35,32,.10)';
-      for (let y = 1; y * 1.6 * unit < h - unit * 0.6; y++) ctx.fillRect(x + unit * 0.8, base - h + (y - 0.5) * 1.6 * unit, unit * 1.4, unit * 0.8);
+  // Lower goods first: the ones on top cover their lids.
+  function drawCargo() {
+    const placed = sim.cargo.filter((i) => i.body).sort((a, b) => a.body.getPosition().y - b.body.getPosition().y);
+    for (const { body, def } of placed) {
+      const { x, y } = body.getPosition(), low = (def.r || Math.min(def.w, def.h) / 2) + 0.12;
+      if (y - ground(x) < low) blob(x, ground(x) - 0.03, (def.r || Math.max(def.w, def.h) / 2) * 1.2, 0.08, SHADE, 0.7);
     }
+    for (const i of placed) at(i.body, () => drawItem(i));
+  }
+
+  function screenSpace() {
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function worldSpace() {
+    screenSpace();
+    ctx.translate(cam.px, cam.py + (shake > 0 ? Math.sin(now * 90) * shake * 10 : 0));
+    ctx.scale(cam.scale, -cam.scale);
+    ctx.translate(-cam.x, -cam.y);
+  }
+  // What the screen shows of the road, in metres.
+  const viewLeft = () => cam.x - cam.px / cam.scale;
+  const viewRight = () => cam.x + (view.w - cam.px) / cam.scale;
+
+  // The street behind the road: it moves slower, and stays below a road that climbs.
+  function drawBackdrop() {
+    const look = Art.LOOKS[levelIndex % Art.LOOKS.length], left = viewLeft(), right = viewRight();
+    screenSpace();
+    const sky = ctx.createLinearGradient(0, 0, 0, cam.py);
+    look.sky.forEach((c, i) => sky.addColorStop(i, c));
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, view.w, view.h);
+    worldSpace();
+    const hills = sim.level.road.filter((f) => f.type === 'hill');
+    let low = Infinity;
+    for (let x = left; x <= right + 0.5; x += 0.5) low = Math.min(low, hills.length ? groundY({ road: hills }, x) : 0);
+    const foot = low * 0.6;
+    const [, , length] = Art.BOX[look.street], row = (follow, size, y) => {
+      for (let x = cam.x * follow + Math.floor((left - cam.x * follow) / (length * size)) * length * size; x < right; x += length * size) {
+        ctx.save(); ctx.translate(x, y); ctx.scale(size * 1.004, size); Art.draw(ctx, look.street); ctx.restore(); // the extra width hides the seam
+      }
+    };
+    row(0.6, 1, foot + 0.3);
+    screenSpace(); ctx.fillStyle = look.haze; ctx.fillRect(0, 0, view.w, view.h); worldSpace();
+    const verge = ctx.createLinearGradient(0, foot + 0.32, 0, foot);
+    [0, 0.45, 0.5, 1].forEach((stop, i) => verge.addColorStop(stop, look.verge[i]));
+    ctx.fillStyle = verge; ctx.fillRect(left, foot - 0.3, right - left, 0.62);
+    if (look.tiles) {
+      ctx.fillStyle = 'rgba(60,45,40,.35)';
+      for (let x = Math.floor(left); x < right; x++) ctx.fillRect(x, foot + 0.02, 0.012, 0.14);
+    }
+  }
+
+  // The road picture is cut into columns that follow the ground of the physics.
+  function drawSurface(left, right) {
+    const pts = sim.roadPoints, step = pts[1].x - pts[0].x;
+    const first = Math.max(0, Math.floor((left - pts[0].x) / step)), last = Math.min(pts.length - 1, Math.ceil((right - pts[0].x) / step));
+    const [, , length, deep] = Art.BOX.duong, image = Art.get('duong'), columns = Math.round(length / step);
+    const under = ctx.createLinearGradient(0, cam.y - 3, 0, cam.y - 9);
+    under.addColorStop(0, '#5a5352'); under.addColorStop(1, '#2a2426');
+    ctx.beginPath(); ctx.moveTo(pts[first].x, -40);
+    for (let i = first; i <= last; i++) ctx.lineTo(pts[i].x, pts[i].y - (image ? deep - 0.1 : 0));
+    ctx.lineTo(pts[last].x, -40); ctx.closePath(); ctx.fillStyle = under; ctx.fill();
+    if (!image) return;
+    const px = image.naturalWidth / columns;
+    for (let i = first; i < last;) {
+      const u = i % columns;
+      let n = 1;
+      while (n < 5 && u + n < columns && i + n < last && pts[i + n].y === pts[i].y && pts[i + n + 1].y === pts[i].y) n++;
+      ctx.save(); ctx.transform(1, (pts[i + n].y - pts[i].y) / (n * step), 0, 1, pts[i].x, pts[i].y); ctx.scale(1, -1);
+      ctx.drawImage(image, u * px, 0, Math.min(n * px + 1, image.naturalWidth - u * px), image.naturalHeight, 0, 0, n * step + 0.012, deep);
+      ctx.restore();
+      i += n;
+    }
+  }
+
+  function drawBump(a, w) {
+    const band = (x0, x1, deep, fill) => {
+      ctx.beginPath();
+      for (let i = 0; i <= 6; i++) { const x = x0 + (x1 - x0) * i / 6; ctx.lineTo(x, ground(x)); }
+      ctx.lineTo(x1 - 0.05, ground(x1) - deep); ctx.lineTo(x0 - 0.05, ground(x0) - deep); ctx.closePath();
+      ctx.fillStyle = fill; ctx.fill();
+    };
+    for (let n = 0; n < 6; n++) band(a + w * n / 6, a + w * (n + 1) / 6, 0.3, n % 2 ? 'rgba(236,230,215,.85)' : 'rgba(214,150,36,.9)');
+    const light = ctx.createLinearGradient(a, 0, a + w, 0);
+    light.addColorStop(0, 'rgba(20,12,18,.5)'); light.addColorStop(0.55, 'rgba(255,240,210,.22)'); light.addColorStop(1, 'rgba(20,12,18,.1)');
+    band(a, a + w, 0.3, light);
   }
 
   function drawRoad() {
-    const span = view.w / cam.scale, x0 = cam.x - span, x1 = cam.x + span;
-    const pts = sim.roadPoints.filter((p) => p.x > x0 && p.x < x1);
-    if (!pts.length) return;
-    ctx.beginPath(); ctx.moveTo(pts[0].x, -30);
-    for (const p of pts) ctx.lineTo(p.x, p.y);
-    ctx.lineTo(pts[pts.length - 1].x, -30); ctx.closePath();
-    ctx.fillStyle = '#6b5f58'; ctx.fill();
-    ctx.beginPath();
-    for (const p of pts) ctx.lineTo(p.x, p.y);
-    ctx.lineWidth = 0.07; ctx.stroke(); ctx.lineWidth = 0.025;
-
-    for (const g of sim.gates) {
-      line(g.x - 0.8, g.y, g.x - 0.8, g.y + g.h); line(g.x + 0.8, g.y, g.x + 0.8, g.y + g.h);
-      rect(g.x, g.y + g.h + 0.2, 1.8, 0.4, '#2f7f79');
-      text(`cao ${one(g.h)} m`, g.x, g.y + g.h + 0.2, 0.24, '#fff8ea');
-    }
-    // Warning signs give the player time to brake.
+    const left = viewLeft(), right = viewRight(), seen = (x) => x > left - 3 && x < right + 3;
+    drawSurface(left, right);
     for (const f of sim.level.road) {
+      const a = START_X + f.x, m = a + f.w / 2;
       if (f.type !== 'hole' && f.type !== 'bump') continue;
-      const x = START_X + f.x - 5;
-      line(x, 0, x, 1.5);
-      ctx.beginPath(); ctx.moveTo(x - 0.35, 1.35); ctx.lineTo(x + 0.35, 1.35); ctx.lineTo(x, 1.95); ctx.closePath();
-      ctx.fillStyle = '#f2c12e'; ctx.fill(); ctx.stroke();
-      text('!', x, 1.56, 0.36, INK);
+      if (seen(m) && f.type === 'bump') drawBump(a, f.w);
+      if (seen(m) && f.type === 'hole') {
+        const y = ground(m);
+        blob(m, y - 0.1, f.w * 0.62, 0.2, SHADE, 0.95);
+        ctx.beginPath(); ctx.ellipse(m + 0.03, y - 0.12, f.w * 0.3, 0.07, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(166,196,214,.75)'; ctx.fill();
+      }
+      // Warning signs give the player time to brake.
+      if (seen(a - 5)) { ctx.save(); ctx.translate(a - 5, ground(a - 5)); Art.draw(ctx, 'bien'); ctx.restore(); }
     }
-    line(sim.finishX, 0, sim.finishX, 3);
-    rect(sim.finishX + 0.75, 2.7, 1.5, 0.6, '#e4572e');
-    text('GIAO', sim.finishX + 0.75, 2.68, 0.36, '#fff');
+    for (const g of sim.gates) if (seen(g.x)) drawGate(g);
+    if (seen(sim.finishX)) {
+      ctx.save(); ctx.translate(sim.finishX, ground(sim.finishX));
+      if (!Art.draw(ctx, 'dich')) text('GIAO', 0.75, 2.7, 0.36, INK);
+      ctx.restore();
+    }
+  }
+
+  function drawGate({ x, y, h }) {
+    for (const side of [-0.8, 0.8]) {
+      const foot = ground(x + side);
+      ctx.save(); ctx.beginPath(); ctx.rect(x + side - 0.3, foot - 0.03, 0.6, y + h - foot + 0.1); ctx.clip();
+      ctx.translate(x + side, y + h); Art.draw(ctx, 'cot'); ctx.restore();
+    }
+    ctx.save(); ctx.translate(x, y + h + 0.2);
+    if (!Art.draw(ctx, 'xa')) rect(0, 0, 1.8, 0.4, '#2f7f79');
+    text(`cao ${one(h)} m`, 0, 0, 0.24, '#fff8ea');
+    ctx.restore();
+  }
+
+  // Darker towards the edges, so the eye stays on the vehicle.
+  function drawVignette() {
+    screenSpace();
+    const g = ctx.createRadialGradient(cam.px, cam.py - 80, view.h * 0.4, cam.px, cam.py - 80, Math.max(view.w, view.h) * 0.8);
+    g.addColorStop(0, 'rgba(40,20,20,0)'); g.addColorStop(1, 'rgba(40,20,20,.42)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, view.w, view.h);
+    worldSpace();
   }
 
   function drawStrap(item) {
     const path = sim.strapPath(item);
     // Blue when new, red when about to snap.
     const mix = (a, b) => Math.round(a + (b - a) * Math.min(1, item.wear));
-    for (const [width, color] of [[0.075, INK], [0.045, `rgb(${mix(28, 226)},${mix(109, 40)},${mix(208, 40)})`]]) {
+    const passes = [[0.06, 'rgba(20,12,18,.45)', -0.02], [0.045, `rgb(${mix(28, 226)},${mix(109, 40)},${mix(208, 40)})`, 0], [0.014, 'rgba(255,255,255,.45)', 0.007]];
+    for (const [width, color, dy] of passes) {
       ctx.beginPath();
-      for (const p of path) ctx.lineTo(p.x, p.y);
+      for (const p of path) ctx.lineTo(p.x, p.y + dy);
       ctx.lineWidth = width; ctx.strokeStyle = color; ctx.stroke();
     }
     ctx.lineWidth = 0.025; ctx.strokeStyle = INK;
@@ -528,23 +593,19 @@
     const spot = sim.findSpot(held, w.x, w.y, heldAngle);
     const pos = spot || w;
     ctx.save(); ctx.translate(pos.x, pos.y); ctx.rotate(heldAngle); ctx.globalAlpha = 0.65;
-    drawItemShape(spot ? def : { ...def, color: '#e23b3b' });
+    drawItem(sim.cargo[held]);
+    if (!spot) { ctx.globalAlpha = 0.5; drawItemShape({ ...def, color: '#e23b3b' }); }
     ctx.restore();
   }
 
   function draw() {
-    const dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawBackdrop();
-    const jolt = shake > 0 ? Math.sin(now * 90) * shake * 10 : 0;
-    ctx.translate(cam.px, cam.py + jolt);
-    ctx.scale(cam.scale, -cam.scale);
-    ctx.translate(-cam.x, -cam.y);
     ctx.strokeStyle = INK; ctx.lineWidth = 0.025; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    drawBackdrop();
     drawRoad();
     drawVehicle();
-    for (const i of sim.cargo) if (i.body) at(i.body, () => drawItemShape(i.def));
+    drawCargo();
     for (const i of sim.cargo) if (i.strap) drawStrap(i);
+    drawVignette();
     if (tying && pointer) {
       const w = toWorld(pointer), target = sim.itemAt(w.x, w.y);
       if (target) at(target.body, () => {
@@ -558,11 +619,11 @@
       ctx.save(); ctx.strokeStyle = '#c81e1e'; ctx.setLineDash([0.12, 0.08]);
       const { rear, front } = sim.car.wheels;
       line(START_X + rear - 1.05, max, START_X + front + 0.5, max); ctx.restore();
-      text(`mái hiên ${one(max)} m`, START_X + front + 0.5, max + 0.12, 0.13, '#c81e1e', 'right');
+      text(`mái hiên ${one(max)} m`, START_X + front + 0.5, max + 0.12, 0.13, '#c81e1e', 'right', true);
     }
     drawHeld();
     const bike = sim.chassis.getPosition();
-    for (const f of floats) { ctx.globalAlpha = Math.min(1, f.life); text(f.text, f.x + (f.follow ? bike.x : 0), f.y + (f.follow ? bike.y - 0.6 : 0), f.size || 0.3, '#b3170f'); }
+    for (const f of floats) { ctx.globalAlpha = Math.min(1, f.life); text(f.text, f.x + (f.follow ? bike.x : 0), f.y + (f.follow ? bike.y - 0.6 : 0), f.size || 0.3, '#b3170f', 'center', true); }
     ctx.globalAlpha = 1;
   }
 

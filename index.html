@@ -36,9 +36,11 @@
   #hint { margin: 0 0 8px; }
   #items, #actions { display: flex; gap: 8px; flex-wrap: wrap; }
   #actions { margin-top: 10px; }
-  #items button { text-align: left; line-height: 1.25; border-left-width: 10px; }
+  #items button { text-align: left; line-height: 1.25; padding-left: 62px; background-repeat: no-repeat;
+    background-position: 10px center; background-size: 44px 38px; }
   #items small { display: block; }
-  #keys { position: fixed; bottom: 14px; left: 0; right: 0; text-align: center; font-weight: 600; pointer-events: none; }
+  #keys { position: fixed; bottom: 14px; left: 0; right: 0; text-align: center; font-weight: 600; pointer-events: none;
+    color: #fff8ea; }
   #result { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(43,35,32,.45); padding: 16px; }
   #card { max-height: 100%; overflow: auto; background: #fff8ea; border: 2px solid #2b2320; border-radius: 16px; padding: 22px; width: min(400px, 100%); }
   #card h1 { margin: 0 0 8px; font-size: 26px; }
@@ -60,16 +62,16 @@
   .row button { flex: none; min-width: 84px; font-variant-numeric: tabular-nums; }
   #newer { flex: 0 0 100%; padding: 8px 12px; font-weight: 700; background: #fff8ea; border: 2px solid #2b2320; border-radius: 10px; }
   /* Phone: one swipeable row each for roads and goods, so the stack keeps its height. */
-  @media (max-width: 600px) {
+  @media (max-width: 600px), (max-height: 500px) {
     body { font-size: 14px; }
     #tray { padding: 8px 12px; }
     #levels, #items { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
     #levels { max-width: 100%; }
     #levels button, #items button { flex: none; }
-    #top #map { width: 100%; }
     #actions { gap: 6px; margin-top: 8px; }
     #actions button { padding: 8px 10px; }
   }
+  @media (max-width: 600px) { #top #map { width: 100%; } }
 </style>
 </head>
 <body>
@@ -107,6 +109,7 @@
 <script src="src/sim.js"></script>
 <script src="src/shop.js"></script>
 <script src="src/save.js"></script>
+<script src="src/art.js"></script>
 <script src="src/main.js"></script>
 </body>
 </html>
