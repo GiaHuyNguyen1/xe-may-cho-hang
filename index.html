@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Xe máy chở hàng (bản thử)</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #f6d9a8; color: #2b2320;
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+  button { font: inherit; color: inherit; border: 2px solid #2b2320; background: #fff8ea; border-radius: 10px;
+    padding: 8px 12px; cursor: pointer; }
+  button:hover { background: #fff; }
+  button:focus-visible { outline: 3px solid #1c6dd0; outline-offset: 2px; }
+  button:disabled { opacity: .4; cursor: default; }
+  .main { background: #e4572e; color: #fff; font-weight: 700; }
+  .main:hover { background: #cf4822; }
+  .on { background: #2b2320; color: #fff8ea; }
+  .on:hover { background: #2b2320; }
+  [hidden] { display: none !important; }
+  #top { position: fixed; top: 12px; left: 12px; right: 12px; display: flex; gap: 8px; flex-wrap: wrap;
+    align-items: center; pointer-events: none; }
+  #top > * { pointer-events: auto; }
+  #levels { display: flex; gap: 6px; flex-wrap: wrap; }
+  #hud { white-space: pre-line; font-weight: 700; font-variant-numeric: tabular-nums; background: #fff8ea; border: 2px solid #2b2320;
+    border-radius: 10px; padding: 8px 12px; }
+  #top #map { pointer-events: none; margin: 0 0 0 auto; width: 280px; background: #fff8ea; border: 2px solid #2b2320;
+    border-radius: 10px; padding: 4px 8px; align-self: flex-start; }
+  #map canvas { position: static; width: 100%; height: 46px; }
+  #map figcaption { display: flex; gap: 0 12px; flex-wrap: wrap; font-size: 13px; }
+  #tray { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px; background: #fff8ea;
+    border-top: 2px solid #2b2320; }
+  #status, #m-status { display: flex; gap: 4px 14px; flex-wrap: wrap; font-weight: 700; margin-bottom: 8px; }
+  .bad { color: #b3170f; }
+  #hint { margin: 0 0 8px; }
+  #items, #actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  #actions { margin-top: 10px; }
+  #items button { text-align: left; line-height: 1.25; border-left-width: 10px; }
+  #items small { display: block; }
+  #keys { position: fixed; bottom: 14px; left: 0; right: 0; text-align: center; font-weight: 600; pointer-events: none; }
+  #result { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(43,35,32,.45); padding: 16px; }
+  #card { max-height: 100%; overflow: auto; background: #fff8ea; border: 2px solid #2b2320; border-radius: 16px; padding: 22px; width: min(400px, 100%); }
+  #card h1 { margin: 0 0 8px; font-size: 26px; }
+  #card table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; }
+  #card td { padding: 5px 0; } #card td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  #card tr:last-child { font-weight: 700; border-top: 2px solid #2b2320; }
+  #card button { width: 100%; margin-top: 8px; }
+  #market { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(43,35,32,.45); padding: 16px; }
+  #stall { background: #fff8ea; border: 2px solid #2b2320; border-radius: 16px; width: min(640px, 100%); max-height: 100%;
+    display: flex; flex-direction: column; overflow: hidden; }
+  #stall header { padding: 16px 20px 8px; border-bottom: 2px solid #2b2320; }
+  #stall h1 { margin: 0; font-size: 26px; }
+  #stall h2 { margin: 18px 0 4px; font-size: 18px; }
+  #m-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  #goods { overflow: auto; padding: 0 20px 16px; }
+  .row { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid #d9c9ae; }
+  .row p { flex: 1; margin: 0; font-weight: 700; }
+  .row small { display: block; font-weight: 400; }
+  .row button { flex: none; min-width: 84px; font-variant-numeric: tabular-nums; }
+  /* Phone: one swipeable row each for roads and goods, so the stack keeps its height. */
+  @media (max-width: 600px) {
+    body { font-size: 14px; }
+    #tray { padding: 8px 12px; }
+    #levels, #items { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    #levels { max-width: 100%; }
+    #levels button, #items button { flex: none; }
+    #top #map { width: 100%; }
+    #actions { gap: 6px; margin-top: 8px; }
+    #actions button { padding: 8px 10px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="top"><div id="levels"></div><div id="hud" hidden></div><button id="retry" hidden>Chạy lại (R)</button><button id="drink" hidden></button>
+  <figure id="map"><canvas id="route" role="img"></canvas><figcaption id="legend"></figcaption></figure></div>
+<div id="tray">
+  <div id="status"></div>
+  <p id="hint"></p>
+  <div id="items"></div>
+  <div id="actions">
+    <button id="rotate">Xoay món hàng (R)</button>
+    <button id="strap">Buộc dây (B)</button>
+    <button id="clear">Dỡ hết</button>
+    <button id="market-open">Đi chợ (M)</button>
+    <button id="go" class="main">Lên đường (Enter)</button>
+  </div>
+</div>
+<div id="keys" hidden></div>
+<div id="result" hidden><div id="card" role="dialog" aria-labelledby="r-title">
+  <h1 id="r-title"></h1><p id="r-note"></p><table><tbody id="r-rows"></tbody></table>
+  <button id="again" class="main">Chạy tiếp với cách xếp này</button>
+  <button id="r-market">Đi chợ</button>
+  <button id="repack">Xếp lại hàng</button>
+  <button id="next">Sang tuyến tiếp theo</button>
+  <button id="restart" class="main">Làm lại từ đầu</button>
+</div></div>
+<div id="market" hidden><div id="stall" role="dialog" aria-modal="true" aria-labelledby="m-title">
+  <header><div id="m-top"><h1 id="m-title">Đi chợ</h1><button id="m-close" class="main">Xong</button></div><div id="m-status"></div></header>
+  <div id="goods"></div>
+</div></div>
+<script src="vendor/planck.min.js"></script>
+<script src="src/sim.js"></script>
+<script src="src/shop.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>

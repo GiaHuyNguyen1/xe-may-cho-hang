@@ -1,0 +1,525 @@
+// Game rules and physics, no drawing. Runs in the browser and in Node (test/).
+// Units: metres, kilograms, seconds. Money is in thousands of VND.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../vendor/planck.min.js'));
+  else root.Sim = factory(root.planck);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (pl) {
+  'use strict';
+  const Vec2 = pl.Vec2;
+  const DT = 1 / 60;
+
+  // Every value that changes how the game feels is here.
+  const TUNE = {
+    gravity: 10,
+    throttleRamp: 0.35,     // s from no gas to full gas
+    suspensionDamping: 0.6,
+    cargoFriction: 0.85,
+    flipAngle: 1.25,        // rad: past this the bike has tipped over
+    settleTime: 1.6,        // s after the finish line before counting
+    tipRate: 0.3,           // on-time tip, share of the delivered value
+    earlyTipRate: 0.5,      // the same when the trip beats the level's `early` time
+    pushSpeed: 2.5,         // m/s: out of fuel, the rider pushes the bike
+    tiring: 0.012,          // energy (0 to 1) lost per second on the road
+    tiredBelow: 0.3,        // energy under which the rider brakes and rides worse
+    tiredBrake: 0.5,        // share of the braking left at no energy
+    tiredSpeed: 0.75,       // share of the top speed left at no energy
+    waterEnergy: 0.35,      // energy from one bottle
+    engineSpeed: 1.15,      // upgraded engine: top speed and torque
+    engineTorqueUp: 1.25,
+    shocksHz: 0.7,          // upgraded shocks: softer springs, and straps fray less
+    shocksWear: 0.6,
+    brakesUp: 1.5,          // upgraded brakes
+    strapPull: 90,          // N on each side when just tied
+    strapStiffness: 1500,   // N/m
+    strapDamping: 25,       // N·s/m
+    strapBreak: 420,        // N: a side pulled harder than this snaps the strap
+    // Tension alone does not punish speed: a fast bike skims over the bumps. So every bump
+    // or hole taken above the safe speed also frays a strap; at 1 it snaps. Two straps
+    // fray one after the other.
+    strapSafeSpeed: 20 / 3.6, // m/s
+    strapWear: 0.8,         // per m/s above the safe speed and per metre of bump height
+  };
+
+  const CAT = { GROUND: 1, BIKE: 2, WHEEL: 4, CARGO: 8, FALLEN: 16, GATE: 32 };
+  const START_X = 4;
+  const NUDGE = 0.18;         // m
+
+  // Positions are local to the chassis body, whose origin is 0.6 m above the road.
+  // rack: where cargo goes, `rear` and `front` are the heights of its end walls.
+  // rider: the box the cargo can hit, a person or a cab.
+  // loads: how many times the cargo list of a road is offered. fuelBurn: litres per second
+  // at full gas. torque and brake: N·m, brake is per wheel.
+  const VEHICLES = {
+    xemay: {
+      name: 'Xe máy', maxSpeed: 9.5, torque: 260, brake: 150, hz: 7, tank: 4, fuelBurn: 0.06, loads: 1,
+      frame: { x: 0.05, hw: 0.75, hh: 0.1, density: 330 },
+      rack: { x: -0.66, half: 0.66, top: 0.28, rear: 0.16, front: 0 },
+      rider: { x: 0.17, y: 0.63, hw: 0.14, hh: 0.4, density: 220 },
+      wheels: { r: 0.3, rear: -0.85, front: 0.9, density: 40 },
+    },
+    bagac: {
+      name: 'Xe ba gác', maxSpeed: 9, torque: 520, brake: 300, hz: 6, tank: 7, fuelBurn: 0.1, loads: 2,
+      frame: { x: 0, hw: 1.1, hh: 0.1, density: 480 },
+      rack: { x: -0.95, half: 1.1, top: 0.3, rear: 0.24, front: 0.24 },
+      rider: { x: 0.42, y: 0.65, hw: 0.14, hh: 0.4, density: 220 },
+      wheels: { r: 0.3, rear: -1.2, front: 1.2, density: 60 },
+    },
+    tai: {
+      name: 'Xe tải', maxSpeed: 10.5, torque: 2300, brake: 1200, hz: 4.5, tank: 20, fuelBurn: 0.28, loads: 3,
+      frame: { x: 0.1, hw: 2, hh: 0.12, density: 700 },
+      rack: { x: -0.65, half: 1.5, top: 0.4, rear: 0.4, front: 0.4 },
+      rider: { x: 1.5, y: 0.8, hw: 0.55, hh: 0.68, density: 120 },
+      wheels: { r: 0.42, rear: -1.3, front: 1.6, density: 80 },
+    },
+    ben: {
+      name: 'Xe ben', maxSpeed: 9.5, torque: 4200, brake: 2300, hz: 4, tank: 30, fuelBurn: 0.42, loads: 4,
+      frame: { x: 0.1, hw: 2.3, hh: 0.15, density: 1000 },
+      rack: { x: -0.7, half: 1.8, top: 0.5, rear: 0.8, front: 0.8 },
+      rider: { x: 1.75, y: 0.9, hw: 0.6, hh: 0.75, density: 150 },
+      wheels: { r: 0.48, rear: -1.5, front: 1.85, density: 100 },
+    },
+  };
+  const RACK = VEHICLES.xemay.rack, RIDER = VEHICLES.xemay.rider;
+
+  // What the bike and the rider start a trip with. The market changes it (shop.js).
+  // No fuel given means a full tank.
+  const KIT = { vehicle: 'xemay', straps: 0, fuel: null, energy: 1, water: 0, engine: false, shocks: false, brakes: false };
+
+  const ITEMS = {
+    mi:   { name: 'Thùng mì',   w: 0.45, h: 0.32, mass: 7,  price: 40,  color: '#e4572e' },
+    gao:  { name: 'Bao gạo',    w: 0.75, h: 0.26, mass: 25, price: 60,  color: '#efe3c2' },
+    ga:   { name: 'Lồng gà',    w: 0.5,  h: 0.45, mass: 6,  price: 70,  color: '#c98b3c' },
+    gas:  { name: 'Bình gas',   r: 0.2,           mass: 14, price: 90,  color: '#3a7bd5' },
+    mai:  { name: 'Chậu mai',   w: 0.35, h: 0.75, mass: 12, price: 110, color: '#f2c12e' },
+    nem:  { name: 'Tấm nệm',    w: 1.4,  h: 0.2,  mass: 9,  price: 120, color: '#8fc1e3' },
+    tu:   { name: 'Tủ lạnh',    w: 0.55, h: 1.05, mass: 30, price: 200, color: '#d9dee2' },
+    xi:   { name: 'Bao xi măng', w: 0.7, h: 0.22, mass: 50, price: 90,  color: '#b8b2a7' },
+    go:   { name: 'Bó gỗ',      w: 1.2,  h: 0.28, mass: 35, price: 150, color: '#a9713f' },
+  };
+
+  // Road features: x is where it starts, measured from the start line.
+  // cars: the vehicles that fit the road, all of them when missing.
+  const LEVELS = [
+    {
+      name: 'Chợ về hẻm', length: 110, limit: 19, early: 14, straps: 1, cars: ['xemay', 'bagac'],
+      cargo: ['gao', 'mi', 'mi', 'ga', 'gas', 'mai'],
+      road: [
+        { type: 'bump', x: 22, w: 1.2, h: 0.1 },
+        { type: 'hole', x: 40, w: 1.1, h: 0.12 },
+        { type: 'bump', x: 58, w: 1.2, h: 0.13 },
+        { type: 'hill', x: 68, w: 22, h: 1.0 },
+        { type: 'hole', x: 98, w: 1.2, h: 0.15 },
+      ],
+    },
+    {
+      name: 'Hẻm mái thấp', length: 140, limit: 26, early: 17.5, straps: 1, cars: ['xemay', 'bagac'],
+      cargo: ['gao', 'gao', 'mi', 'mi', 'ga', 'nem', 'tu', 'mai'],
+      road: [
+        { type: 'hole', x: 20, w: 1.2, h: 0.14 },
+        { type: 'gate', x: 34, h: 2.1 },
+        { type: 'bump', x: 46, w: 1.2, h: 0.14 },
+        { type: 'bump', x: 52, w: 1.2, h: 0.14 },
+        { type: 'gate', x: 68, h: 2.1 },
+        { type: 'hole', x: 84, w: 1.3, h: 0.18 },
+        { type: 'hill', x: 94, w: 18, h: 1.2 },
+        { type: 'gate', x: 124, h: 2.0 },
+      ],
+    },
+    {
+      name: 'Qua cầu giờ cao điểm', length: 185, limit: 34, early: 22.5, straps: 2,
+      cargo: ['tu', 'tu', 'nem', 'gao', 'gas', 'gas', 'mai', 'ga', 'mi', 'mi'],
+      road: [
+        { type: 'bump', x: 18, w: 1.2, h: 0.14 },
+        { type: 'hill', x: 30, w: 50, h: 4.2 },
+        { type: 'hole', x: 88, w: 1.3, h: 0.18 },
+        { type: 'hole', x: 94, w: 1.3, h: 0.18 },
+        { type: 'gate', x: 112, h: 2.4 },
+        { type: 'bump', x: 126, w: 1.2, h: 0.17 },
+        { type: 'hill', x: 136, w: 14, h: 1.4 },
+        { type: 'hole', x: 164, w: 1.5, h: 0.22 },
+      ],
+    },
+    {
+      name: 'Quốc lộ ra ngoại ô', length: 260, limit: 46, early: 31, straps: 2,
+      cargo: ['tu', 'nem', 'go', 'go', 'xi', 'xi', 'xi', 'gao', 'gas', 'mai', 'mi', 'mi'],
+      road: [
+        { type: 'hole', x: 24, w: 1.4, h: 0.18 },
+        { type: 'hill', x: 36, w: 40, h: 3 },
+        { type: 'bump', x: 90, w: 1.4, h: 0.17 },
+        { type: 'bump', x: 97, w: 1.4, h: 0.17 },
+        { type: 'hole', x: 122, w: 1.5, h: 0.22 },
+        { type: 'hill', x: 134, w: 24, h: 2 },
+        { type: 'hole', x: 176, w: 1.6, h: 0.24 },
+        { type: 'hill', x: 190, w: 30, h: 2.6 },
+        { type: 'bump', x: 236, w: 1.5, h: 0.2 },
+      ],
+    },
+  ];
+
+  function groundY(level, x) {
+    let y = 0;
+    for (const f of level.road) {
+      if (f.type === 'gate') continue;
+      const t = (x - START_X - f.x) / f.w;
+      if (t <= 0 || t >= 1) continue;
+      const wave = (1 - Math.cos(2 * Math.PI * t)) / 2;
+      y += (f.type === 'hole' ? -f.h : f.h) * wave;
+    }
+    return y;
+  }
+
+  // Lowest gate of a level, or null: the player must stack below it.
+  function clearance(level) {
+    const gates = level.road.filter((f) => f.type === 'gate').map((f) => f.h);
+    return gates.length ? Math.min(...gates) : null;
+  }
+
+  function shapeOf(def) {
+    return def.r ? pl.Circle(def.r) : pl.Box(def.w / 2, def.h / 2);
+  }
+
+  class Sim {
+    constructor(levelIndex, kit) {
+      this.level = LEVELS[levelIndex];
+      this.kit = { ...KIT, ...kit };
+      this.car = VEHICLES[this.kit.vehicle];
+      this.fuel = this.kit.fuel ?? this.car.tank;
+      this.energy = this.kit.energy;
+      this.water = this.kit.water;
+      this.snapped = 0;         // straps broken on this trip
+      this.finishX = START_X + this.level.length;
+      this.phase = 'load';      // load → drive → settle → done
+      this.time = 0;            // driving time
+      this.arriveTime = null;
+      this.flipped = false;
+      this.throttle = 0;
+      this.settle = 0;
+      this.flipTime = 0;
+      this.passed = new Set();  // bumps and holes the rear wheel has crossed
+      this.events = [];         // read and cleared by the screen
+      const offered = Array(this.car.loads).fill(this.level.cargo).flat();
+      this.cargo = offered.map((type, id) => ({ id, type, def: ITEMS[type], body: null, fallen: false, strap: null, wear: 0 }));
+      this.landed = new Set();
+
+      this.world = pl.World({ gravity: Vec2(0, -TUNE.gravity) });
+      this.buildRoad();
+      this.buildBike();
+      this.world.on('begin-contact', (c) => {
+        const a = c.getFixtureA().getBody(), b = c.getFixtureB().getBody();
+        const other = a === this.ground ? b : b === this.ground ? a : null;
+        const item = other && other.getUserData();
+        if (item) this.landed.add(item);
+      });
+      for (let i = 0; i < 90; i++) this.world.step(DT, 10, 8); // let the suspension settle
+    }
+
+    buildRoad() {
+      const pts = [];
+      for (let x = -20; x <= this.finishX + 40; x += 0.2) pts.push(Vec2(x, groundY(this.level, x)));
+      this.roadPoints = pts;
+      this.ground = this.world.createBody();
+      this.ground.createFixture(pl.Chain(pts, false), {
+        friction: 0.95, filterCategoryBits: CAT.GROUND, filterMaskBits: 0xffff,
+      });
+      this.gates = this.level.road.filter((f) => f.type === 'gate').map((f) => {
+        const x = START_X + f.x;
+        const body = this.world.createBody(Vec2(x, groundY(this.level, x) + f.h + 0.2));
+        body.createFixture(pl.Box(0.9, 0.2), {
+          friction: 0.4, filterCategoryBits: CAT.GATE, filterMaskBits: CAT.CARGO,
+        });
+        return { x, h: f.h, y: groundY(this.level, x) };
+      });
+    }
+
+    buildBike() {
+      const w = this.world, { frame, rack, rider, wheels, hz, brake } = this.car;
+      const filter = { filterCategoryBits: CAT.BIKE, filterMaskBits: CAT.GROUND | CAT.CARGO, friction: 0.9 };
+      const chassis = w.createDynamicBody({ position: Vec2(START_X, 0.6), angularDamping: 0.8 });
+      const box = (hw, hh, x, y, density) => chassis.createFixture(pl.Box(hw, hh, Vec2(x, y), 0), { ...filter, density });
+      box(frame.hw, frame.hh, frame.x, 0, frame.density);
+      box(rack.half, 0.04, rack.x, rack.top - 0.04, 50);
+      if (rack.rear) box(0.03, rack.rear / 2, rack.x - rack.half, rack.top - 0.04 + rack.rear / 2, 50);
+      if (rack.front) box(0.03, rack.front / 2, rack.x + rack.half, rack.top - 0.04 + rack.front / 2, 50);
+      box(rider.hw, rider.hh, rider.x, rider.y, rider.density);
+      const wheel = (x) => {
+        const b = w.createDynamicBody(Vec2(START_X + x, wheels.r));
+        b.createFixture(pl.Circle(wheels.r), {
+          density: wheels.density, friction: 0.95, filterCategoryBits: CAT.WHEEL, filterMaskBits: CAT.GROUND,
+        });
+        const joint = w.createJoint(pl.WheelJoint({
+          enableMotor: true, motorSpeed: 0, maxMotorTorque: brake,
+          frequencyHz: hz * (this.kit.shocks ? TUNE.shocksHz : 1), dampingRatio: TUNE.suspensionDamping,
+        }, chassis, b, b.getPosition(), Vec2(0, 1)));
+        return { body: b, joint };
+      };
+      this.chassis = chassis;
+      this.rear = wheel(wheels.rear);
+      this.front = wheel(wheels.front);
+    }
+
+    // ---- loading ----
+    canPlace(id, x, y, angle) {
+      const shape = shapeOf(this.cargo[id].def);
+      const xf = pl.Transform(Vec2(x, y), angle);
+      for (let b = this.world.getBodyList(); b; b = b.getNext()) {
+        const item = b.getUserData();
+        if (item && item.id === id) continue;
+        if (b === this.rear.body || b === this.front.body) continue;
+        for (let f = b.getFixtureList(); f; f = f.getNext()) {
+          for (let c = 0; c < f.getShape().getChildCount(); c++) {
+            if (pl.testOverlap(shape, 0, f.getShape(), c, xf, b.getTransform())) return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    // Nearest free spot within NUDGE of the wanted one, or null. Saves the player from
+    // pixel-perfect clicks when an item only just touches its neighbour.
+    findSpot(id, x, y, angle) {
+      if (this.canPlace(id, x, y, angle)) return { x, y };
+      for (let r = 0.03; r <= NUDGE; r += 0.03) {
+        for (let k = 0; k < 16; k++) {
+          const a = Math.PI / 2 + (k * Math.PI) / 8; // straight up first
+          const p = { x: x + r * Math.cos(a), y: y + r * Math.sin(a) };
+          if (this.canPlace(id, p.x, p.y, angle)) return p;
+        }
+      }
+      return null;
+    }
+
+    place(id, x, y, angle) {
+      const item = this.cargo[id];
+      if (this.phase !== 'load' || item.body || !this.canPlace(id, x, y, angle)) return false;
+      this.addBody(item, x, y, angle);
+      return true;
+    }
+
+    addBody(item, x, y, angle) {
+      const { def } = item;
+      const area = def.r ? Math.PI * def.r * def.r : def.w * def.h;
+      const body = this.world.createDynamicBody({ position: Vec2(x, y), angle, angularDamping: 0.3 });
+      body.createFixture(shapeOf(def), {
+        density: def.mass / area, friction: TUNE.cargoFriction, restitution: 0.05,
+        filterCategoryBits: CAT.CARGO, filterMaskBits: CAT.GROUND | CAT.BIKE | CAT.CARGO | CAT.GATE,
+      });
+      body.setUserData(item);
+      item.body = body;
+    }
+
+    unload(id) {
+      const item = this.cargo[id];
+      if (this.phase !== 'load' || !item.body) return;
+      this.world.destroyBody(item.body);
+      item.body = null;
+      item.strap = null;
+      this.landed.delete(item);
+    }
+
+    itemAt(x, y) {
+      const p = Vec2(x, y);
+      return this.cargo.find((i) => i.body && i.body.getFixtureList().testPoint(p)) || null;
+    }
+
+    // ---- straps ----
+    // An elastic strap runs from the rear end of the rack, over the top of one item, to the
+    // front end. It only pulls, so it also presses down on whatever is under that item.
+    strapsLeft() { return this.level.straps + this.kit.straps - this.cargo.filter((i) => i.strap).length; }
+
+    tie(id) {
+      const item = this.cargo[id];
+      if (this.phase !== 'load' || !item.body || item.strap || this.strapsLeft() < 1) return false;
+      const { def, body } = item, { rack } = this.car;
+      const c = body.getPosition();
+      const corners = def.r
+        ? [Vec2(c.x - def.r * 0.7, c.y + def.r * 0.7), Vec2(c.x + def.r * 0.7, c.y + def.r * 0.7)]
+        : [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([i, j]) => body.getWorldPoint(Vec2(i * def.w / 2, j * def.h / 2)))
+          .sort((a, b) => b.y - a.y).slice(0, 2).sort((a, b) => a.x - b.x);
+      const slack = TUNE.strapPull / TUNE.strapStiffness;
+      item.strap = corners.map((top, i) => {
+        const hook = Vec2(rack.x + (i ? rack.half : -rack.half), rack.top);
+        const length = Vec2.distance(top, this.chassis.getWorldPoint(hook));
+        return { hook, top: Vec2.clone(body.getLocalPoint(top)), rest: Math.max(0, length - slack) };
+      });
+      return true;
+    }
+
+    untie(id) { if (this.phase === 'load') this.cargo[id].strap = null; }
+
+    // World points of a strap, rear hook to front hook, for drawing.
+    strapPath(item) {
+      const [rear, front] = item.strap;
+      return [this.chassis.getWorldPoint(rear.hook), item.body.getWorldPoint(rear.top),
+        item.body.getWorldPoint(front.top), this.chassis.getWorldPoint(front.hook)];
+    }
+
+    pullStraps() {
+      for (const item of this.cargo) {
+        if (!item.strap) continue;
+        let worst = 0;
+        for (const side of item.strap) {
+          const a = this.chassis.getWorldPoint(side.hook), b = item.body.getWorldPoint(side.top);
+          const dir = Vec2.sub(a, b), length = dir.normalize();
+          if (length <= side.rest) continue;
+          const opening = Vec2.dot(dir, Vec2.sub(
+            this.chassis.getLinearVelocityFromWorldPoint(a), item.body.getLinearVelocityFromWorldPoint(b)));
+          const stretch = TUNE.strapStiffness * (length - side.rest);
+          const pull = Math.max(0, stretch + TUNE.strapDamping * opening);
+          item.body.applyForce(Vec2.mul(dir, pull), b, true);
+          this.chassis.applyForce(Vec2.mul(dir, -pull), a, true);
+          worst = Math.max(worst, stretch);
+        }
+        if (worst > TUNE.strapBreak && this.phase !== 'load') this.snap(item);
+      }
+    }
+
+    snap(item) {
+      item.strap = null;
+      this.snapped++;
+      this.events.push({ type: 'snapped', item });
+    }
+
+    frayStraps() {
+      const x = this.rear.body.getPosition().x - START_X;
+      for (const f of this.level.road) {
+        if ((f.type !== 'bump' && f.type !== 'hole') || this.passed.has(f) || x < f.x + f.w / 2) continue;
+        this.passed.add(f);
+        // The strap that is already the most frayed goes first.
+        const [worn] = this.cargo.filter((i) => i.strap).sort((a, b) => b.wear - a.wear);
+        const wear = Math.max(0, this.speed() - TUNE.strapSafeSpeed) * f.h * TUNE.strapWear
+          * (this.kit.shocks ? TUNE.shocksWear : 1);
+        if (!worn || !wear) continue;
+        worn.wear += wear;
+        if (worn.wear >= 1) this.snap(worn);
+        else this.events.push({ type: 'frayed', item: worn });
+      }
+    }
+
+    // Where each item sits, relative to the bike: used to retry with the same stack.
+    snapshot() {
+      return this.cargo.filter((i) => i.body).map((i) => {
+        const p = this.chassis.getLocalPoint(i.body.getPosition());
+        return { id: i.id, x: p.x, y: p.y, angle: i.body.getAngle() - this.chassis.getAngle(), strap: i.strap };
+      });
+    }
+
+    // No overlap check: items at rest touch each other, which canPlace would refuse.
+    restore(stack) {
+      for (const s of stack) {
+        const p = this.chassis.getWorldPoint(Vec2(s.x, s.y));
+        this.addBody(this.cargo[s.id], p.x, p.y, this.chassis.getAngle() + s.angle);
+        // A strap that snapped on the last trip may leave fewer straps than this stack had.
+        if (this.strapsLeft() > 0) this.cargo[s.id].strap = s.strap;
+      }
+    }
+
+    start() {
+      if (this.phase !== 'load') return null;
+      const stack = this.snapshot();
+      this.phase = 'drive';
+      return stack;
+    }
+
+    // ---- driving ----
+    // 1 when rested, down to `atZero` when the rider has no energy left.
+    strength(atZero) { return atZero + (1 - atZero) * Math.min(1, this.energy / TUNE.tiredBelow); }
+
+    drive(gas, brake) {
+      const { rear, front, kit, car } = this;
+      if (brake) {
+        this.throttle = 0;
+        const torque = car.brake * (kit.brakes ? TUNE.brakesUp : 1) * this.strength(TUNE.tiredBrake);
+        for (const w of [rear, front]) {
+          w.joint.enableMotor(true);
+          w.joint.setMotorSpeed(0);
+          w.joint.setMaxMotorTorque(torque * brake);
+        }
+        return;
+      }
+      const top = this.fuel > 0
+        ? car.maxSpeed * (kit.engine ? TUNE.engineSpeed : 1) * this.strength(TUNE.tiredSpeed) : TUNE.pushSpeed;
+      // Out of fuel at speed: roll on, the motor would brake down to walking pace.
+      const pull = gas && (this.fuel > 0 || this.speed() < TUNE.pushSpeed);
+      this.throttle = pull ? Math.min(1, this.throttle + DT / TUNE.throttleRamp) : 0;
+      front.joint.enableMotor(false);
+      rear.joint.enableMotor(true);
+      rear.joint.setMotorSpeed(pull ? -top / car.wheels.r : 0);
+      rear.joint.setMaxMotorTorque(pull
+        ? car.torque * (kit.engine ? TUNE.engineTorqueUp : 1) * this.throttle : 8); // 8: light engine braking
+    }
+
+    // Fuel and energy used while on the road.
+    spend() {
+      if (this.fuel > 0) {
+        this.fuel = Math.max(0, this.fuel - this.throttle * this.car.fuelBurn * DT);
+        if (!this.fuel) this.events.push({ type: 'empty' });
+      }
+      const rested = this.energy >= TUNE.tiredBelow;
+      this.energy = Math.max(0, this.energy - TUNE.tiring * DT);
+      if (rested && this.energy < TUNE.tiredBelow) this.events.push({ type: 'tired' });
+    }
+
+    drink() {
+      if (this.phase !== 'drive' || this.water < 1) return false;
+      this.water--;
+      this.energy = Math.min(1, this.energy + TUNE.waterEnergy);
+      return true;
+    }
+
+    step(input) {
+      if (this.phase === 'done') return;
+      const gas = !!(input && input.gas), brake = !!(input && input.brake);
+      if (this.phase === 'drive') { this.time += DT; this.drive(gas, brake ? 1 : 0); this.spend(); }
+      else this.drive(false, this.phase === 'settle' ? 0.6 : 1);
+
+      this.pullStraps();
+      this.world.step(DT, 10, 8);
+
+      for (const item of this.landed) this.touchGround(item);
+      this.landed.clear();
+
+      if (this.phase === 'load') return;
+      this.frayStraps();
+      this.flipTime = Math.abs(this.chassis.getAngle()) > TUNE.flipAngle ? this.flipTime + DT : 0;
+      if (this.flipTime > 0.4) {
+        this.flipped = true;
+        this.phase = 'done';
+      } else if (this.phase === 'drive' && this.chassis.getPosition().x >= this.finishX) {
+        this.arriveTime = this.time;
+        this.phase = 'settle';
+      } else if (this.phase === 'settle' && (this.settle += DT) >= TUNE.settleTime) {
+        this.phase = 'done';
+      }
+    }
+
+    touchGround(item) {
+      if (!item.body || item.fallen) return;
+      if (this.phase === 'load') { this.unload(item.id); this.events.push({ type: 'returned', item }); return; }
+      item.fallen = true;
+      item.strap = null;
+      const f = item.body.getFixtureList();
+      f.setFilterData({ groupIndex: 0, categoryBits: CAT.FALLEN, maskBits: CAT.GROUND });
+      this.events.push({ type: 'fell', item });
+    }
+
+    speed() { return this.chassis.getLinearVelocity().length(); }
+
+    onBike() { return this.cargo.filter((i) => i.body && !i.fallen); }
+
+    value() { return this.onBike().reduce((s, i) => s + i.def.price, 0); }
+
+    result() {
+      const base = this.flipped ? 0 : this.value();
+      const onTime = !this.flipped && this.arriveTime !== null && this.arriveTime <= this.level.limit;
+      const early = onTime && this.arriveTime <= this.level.early;
+      const tip = Math.round(base * (early ? TUNE.earlyTipRate : onTime ? TUNE.tipRate : 0));
+      return {
+        flipped: this.flipped, onTime, early, base, tip, total: base + tip, time: this.arriveTime,
+        delivered: this.flipped ? 0 : this.onBike().length,
+        loaded: this.cargo.filter((i) => i.body).length,
+      };
+    }
+  }
+
+  return { Sim, LEVELS, ITEMS, TUNE, KIT, VEHICLES, RACK, RIDER, START_X, DT, groundY, clearance };
+});
