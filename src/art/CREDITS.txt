@@ -1,6 +1,6 @@
 Credits of the pictures
 
-Every picture in this folder was rendered for this game by tools/art. Most of them come only from models written for it. The vehicles, their wheels, the rider and the family also contain the free models below or parts of them. Sources and licences were read on the pages of their makers on 2026-12-26, those of the family on 2026-12-27.
+Every picture in this folder was rendered for this game by tools/art. Most of them come only from models written for it. The vehicles, their wheels, the rider, the player at home and the family also contain the free models below or parts of them. Sources and licences were read on the pages of their makers on 2026-12-26, those of the family and the player at home on 2026-12-27.
 
 Motorbike: xemay.webp, banh.webp; rider on the motorbike: every picture with xemay in its name
 
@@ -11,7 +11,7 @@ Motopedia, Transitions Lab, CC BY-SA 4.0
 - Changes: stretched to the wheelbase of the game, repainted, seat and rear end shortened, wheels made into a picture of their own, cargo rack, mudguard, and lights added.
 - xemay.webp and banh.webp are adapted from that model, so they are under the same licence, CC BY-SA 4.0. The pictures of the rider on the motorbike show no part of it, but were cut out and shaded with it, so they are under the same licence too. No other picture contains parts of it.
 
-Rider, three-wheeler, trucks and family
+Rider, three-wheeler, trucks, family and player at home
 
 Models published by Mint (https://mint.gg/free-3d-models) under CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/. No credit is required; this list is here to show where they come from.
 
@@ -54,5 +54,20 @@ Models published by Mint (https://mint.gg/free-3d-models) under CC0 1.0 Universa
 - American Shorthair Cat, https://mint.gg/free-3d-models/american-shorthair-cat
   Used in: meo.webp
   Changes: turned
+- Southeast Asian Man Head, https://mint.gg/free-3d-models/southeast-asian-man-head
+  Used in: head of the man at home: every picture named nam + (dung, ngoi or nam) + (an outfit, chieu or nemgiuong)
+  Changes: neck cut, made to fit the body, eyes closed for the sleep
+- Southeast Asian Woman Head, https://mint.gg/free-3d-models/southeast-asian-woman-head
+  Used in: head of the woman at home: every picture named nu + (dung, ngoi or nam) + (an outfit, chieu or nemgiuong)
+  Changes: neck cut, made to fit the body, eyes closed for the sleep
+- Realistic Young Arab Man, https://mint.gg/free-3d-models/realistic-young-arab-man
+  Used in: body of the man, standing and asleep, in vest, nang and baba
+  Changes: head removed, turned, arms posed, clothes and shoes repainted
+- Young Man in White T-Shirt, https://mint.gg/free-3d-models/young-man-in-white-t-shirt
+  Used in: body of the man in bong and of the woman in every outfit, standing and asleep
+  Changes: head removed, turned, arms posed, made narrower for the woman, clothes and shoes repainted
+- Man Sitting on Chair, https://mint.gg/free-3d-models/man-sitting-on-chair
+  Used in: body of both, sitting (namngoi and nungoi + an outfit)
+  Changes: head and chair removed, made smaller and narrower for the woman, clothes and shoes repainted
 
 lop.webp (wheel of the three-wheeler and the trucks) and the helmets (mutot.webp, mudo.webp, musen.webp, muvang.webp) were made for this game.

@@ -30,6 +30,9 @@
   #orders .face { grid-column: 1; grid-row: 1 / span 3; width: 58px; height: 58px; }
   #orders strong { font-variant-numeric: tabular-nums; }
   #orders q { grid-column: 1 / -1; margin-top: 4px; font-size: 14px; }
+  #orders em { font-style: normal; font-size: 14px; } #orders .annoyed { color: #8a4b00; } #orders .furious, #orders .warning { color: #a3150d; font-weight: 700; }
+  #orders .warning { grid-column: 1 / -1; }
+  #orders .on .annoyed { color: #ffcf7a; } #orders .on .furious, #orders .on .warning { color: #ffb0a4; }
   #orders button:disabled { opacity: .75; background: #e6d9c2; }
   .face { flex: none; border-radius: 10px; border: 2px solid #2b2320; background: #f6d9a4 50% 12% / 135% auto no-repeat; }
   #hud { white-space: pre-line; font-weight: 700; font-variant-numeric: tabular-nums; background: #fff8ea; border: 2px solid #2b2320;
@@ -48,6 +51,9 @@
   #languages button:last-child { border-radius: 0 10px 0 0; }
   #status, #m-status, #h-status { display: flex; gap: 4px 14px; flex-wrap: wrap; font-weight: 700; margin-bottom: 8px; }
   .bad { color: #b3170f; }
+  .why { padding: 0; border: 0; border-radius: 4px; background: none; font-weight: 700; line-height: inherit; text-decoration: underline dotted 2px; text-underline-offset: 3px; position: relative; }
+  .why::after { content: ""; position: absolute; inset: -8px -6px; } /* room for a finger */
+  .why:hover { background: #f6e3c0; }
   #hint { margin: 0 0 4px; }
   #police { margin: 0 0 8px; font-weight: 600; color: #1d4e9e; }
   #stock { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
@@ -64,7 +70,21 @@
   #card h1 { margin: 0 0 8px; font-size: 26px; }
   #r-who:not([hidden]) { display: flex; align-items: center; gap: 12px; margin: 10px 0; } #r-who p { margin: 0; }
   #r-face { width: 84px; height: 84px; border-radius: 14px; }
+  /* The fight: dust over both of them, then the player with a plaster. Without motion only the end is shown. */
+  #r-fight { position: relative; height: 128px; margin: 10px 0; border-radius: 14px; border: 2px solid #2b2320; background: linear-gradient(#b5d6df 72%, #cdb58c 72%); overflow: hidden; }
+  #r-fight > * { position: absolute; }
+  #r-angry { left: calc(50% - 125px); bottom: 0; width: 100px; height: 112px; background: 50% 0 / 135% auto no-repeat; }
+  #r-player { inset: auto calc(50% - 125px) 0 auto; width: 118px; height: 118px; }
+  #r-fight svg { inset: 0; width: 100%; height: 100%; overflow: visible; }
+  #r-fight .dust { opacity: 0; animation: brawls 2.2s ease-out; transform-origin: 50% 60%; }
+  #r-fight .stars { animation: floats 1.1s ease-in-out infinite alternate; }
+  #r-fight .sandal { animation: flies 2.2s ease-in; transform-box: fill-box; transform-origin: center; }
+  @keyframes brawls { 0% { opacity: 1; transform: scale(.7); } 15%, 45% { opacity: 1; transform: rotate(-3deg) scale(1.05); } 30%, 60% { opacity: 1; transform: rotate(3deg); } 100% { opacity: 0; transform: scale(1.25); } }
+  @keyframes flies { from { transform: translate(-150px, 40px) rotate(-900deg); } 60% { transform: translate(-40px, -30px) rotate(-200deg); } }
   #r-home { height: 170px; margin: 10px 0; border-radius: 14px; border: 2px solid #2b2320; background: #b5d6df 50% 100% / contain no-repeat; }
+  #r-mood { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; width: 100%; margin: 0 0 14px; padding: 6px 12px; text-align: left; line-height: 1.3; background: #f6e3c0; }
+  #r-mood span { font-weight: 700; } #r-mood small { grid-column: 1 / -1; font-size: 13px; }
+  #card table:has(+ #r-mood:not([hidden])) { margin-bottom: 8px; }
   #card table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; }
   #card td { padding: 5px 0; } #card td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
   #card tr:last-child { font-weight: 700; border-top: 2px solid #2b2320; }
@@ -151,27 +171,46 @@
   #h-view { flex: 1; min-height: 0; position: relative; container-type: size; background: #6d4a34; }
   #h-strip { height: 100%; overflow: auto hidden; scrollbar-width: none; cursor: grab; }
   #h-strip:active { cursor: grabbing; }
-  #h-room { --u: max(calc(100cqh / 3.65), calc(100cqw / 11.2)); position: relative; width: calc(11.2 * var(--u)); height: 100%; margin: 0 auto; background: 0 100% / 100% calc(3.65 * var(--u)) no-repeat; overflow: hidden; }
+  #h-room { --u: max(calc(100cqh / 3.65), calc(100cqw / 13.2)); position: relative; width: calc(13.2 * var(--u)); height: 100%; margin: 0 auto; background: 0 100% / 100% calc(3.65 * var(--u)) no-repeat; overflow: hidden; }
   .thing { position: absolute; left: calc(var(--x) * var(--u)); bottom: calc(var(--y) * var(--u)); width: calc(var(--w) * var(--u)); height: calc(var(--h) * var(--u)); padding: 0; border: 0; border-radius: 12px; background: none; }
+  .thing:hover { background: none; }
   .thing > img, #inside .thing > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   .thing::before { content: ""; position: absolute; left: 2%; right: 2%; bottom: calc((var(--foot) - .09) * var(--u)); height: calc(.2 * var(--u)); border-radius: 50%; background: radial-gradient(closest-side, rgba(43,25,15,.55), transparent); }
+  .player::before, .kin::before { bottom: calc(.03 * var(--u)); } /* their soles are 0.13 m above the edge of the picture */
   button.thing:hover > img, button.thing:hover > canvas, .thing.here > img, .thing.here > canvas { filter: drop-shadow(0 0 3px #ffd23f) drop-shadow(0 0 5px #ffd23f); }
   .ghost > img { opacity: .5; filter: saturate(.4); }
   .ghost .tag { position: absolute; left: 75%; top: 40%; translate: -50% 0; font-size: 15px; white-space: nowrap; }
+  /* The tear-off calendar: the page lies on the paper of the picture. */
+  .page { position: absolute; left: 17.8%; top: 41%; width: 64.6%; height: 46.2%; display: grid; place-items: center; border-top: calc(.035 * var(--u)) solid; background: linear-gradient(#f4f1e8, #e9e4d6); color: #17573a; font: 800 calc(min(.28, .52 / var(--digits)) * var(--u))/1 system-ui, sans-serif; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .page.red, .week .red { color: #b3170f; }
+  .torn { transform-origin: 100% 0; animation: torn .9s .1s ease-in both; }
+  @keyframes torn { 25% { transform: rotate(9deg) skewX(-6deg); } 40% { transform: translate(4%, 8%) rotate(4deg); opacity: 1; } to { transform: translate(-70%, 230%) rotate(-50deg); opacity: 0; } }
   .arrives { animation: lands .5s; }
   @keyframes lands { from { transform: translateY(-60%); opacity: 0; } 70% { transform: none; } 85% { transform: scale(1.05, .95); } }
-  .player { transition: left .6s; pointer-events: none; }
+  .player { pointer-events: none; }
+  .player[hidden] { display: none; }
+  .player.walks > canvas { animation: walks .28s ease-in-out infinite alternate; transform-origin: 50% 100%; }
+  @keyframes walks { from { transform: rotate(-1.2deg); } to { transform: translateY(-2.5%) rotate(1.2deg); } }
   .player.turned { scale: -1 1; }
   .day .sky { position: absolute; left: calc(5.7 * var(--u)); bottom: calc(2.0 * var(--u)); width: calc(1.03 * var(--u)); height: calc(1.02 * var(--u)); background: linear-gradient(#8cc4ec, #fdebc4); mix-blend-mode: lighten; }
-  .player > .held { inset: auto auto 36% 71%; width: 20%; height: 17%; object-fit: contain; }
-  .player > img { inset: auto auto 0 24%; width: 49%; height: 35%; }
-  .thing > .meal { inset: auto auto 58% 8%; width: 46%; height: auto; } /* the meal on the table */
+  .player > .held { inset: auto; translate: -50% 0; width: calc(.2 * var(--u)); height: calc(.26 * var(--u)); object-fit: contain; }
+  .player > .stool { inset: auto auto 0 26%; width: calc(.54 * var(--u)); height: calc(.6 * var(--u)); }
+  .thing > .meal { inset: auto auto 58% 2%; width: 40%; height: auto; } /* the meal on the table */
   .shines, .loves, .steams { position: absolute; left: 50%; top: 0; font: 700 calc(.36 * var(--u))/1 system-ui, sans-serif; pointer-events: none; animation: floats 2.2s ease-in-out infinite alternate; }
   .shines { color: #ffd23f; } .loves { color: #e4572e; top: auto; bottom: 101%; } .steams { color: #fff; }
+  .player > .towel { inset: auto; translate: -50% 0; width: calc(.34 * var(--u)); height: calc(.5 * var(--u)); }
+  /* The bath behind the closed curtain: steam above it, water that splashes out below. */
+  .drops, .splash { position: absolute; pointer-events: none; }
+  .thing > .drops ~ .splash { left: 6%; right: 4%; bottom: 1%; height: 7%; }
+  .thing > .steams:nth-of-type(1) { left: 14%; top: 4%; } .thing > .steams:nth-of-type(2) { left: 40%; top: -2%; animation-delay: -.9s; } .thing > .steams:nth-of-type(3) { left: 66%; top: 5%; animation-delay: -1.6s; }
+  .drops { left: 24%; right: 24%; top: 10%; height: 12%; background: repeating-linear-gradient(98deg, transparent 0 6px, rgba(210,240,255,.85) 6px 8px); -webkit-mask: repeating-linear-gradient(#000 0 9px, transparent 9px 14px); mask: repeating-linear-gradient(#000 0 9px, transparent 9px 14px); animation: pours .28s linear infinite; }
+  @keyframes pours { to { -webkit-mask-position: 0 14px; mask-position: 0 14px; } }
+  .splash { background: radial-gradient(circle, rgba(200,236,255,.95) 0 32%, transparent 36%) 0 0 / 15px 13px; animation: splashes .5s ease-out infinite; }
+  @keyframes splashes { from { transform: translateY(30%) scale(.94, .3); opacity: 1; } to { transform: translateY(-50%) scale(1.06, 1.1); opacity: 0; } }
   @keyframes floats { from { transform: translateY(4px); opacity: .55; } to { transform: translateY(-6px); } }
   #h-left { position: absolute; left: 10px; top: 10px; margin: 0; padding: 3px 12px; background: rgba(43,35,32,.72); color: #ffe9b0; border-radius: 10px; font-size: 14px; font-weight: 600; pointer-events: none; }
   #room::after { content: ""; position: absolute; inset: 0; background: #0c0a1c; opacity: 0; pointer-events: none; transition: opacity .8s; }
-  #room.dark::after { opacity: .92; }
+  #room.dark::after { opacity: .92; transition-delay: .7s; } /* the page comes off first */
   #h-panel { display: flex; gap: 16px; align-items: center; padding: 10px 16px; border-top: 3px solid #2b2320; max-height: 42vh; overflow: auto; }
   .words { flex: 1; min-width: 0; }
   .words h2 { margin: 0 0 2px; font-size: 19px; }
@@ -179,6 +218,13 @@
   .words dl { margin: 6px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 2px 24px; font-size: 15px; }
   .words dl div { display: flex; justify-content: space-between; border-bottom: 1px dashed #c9b795; }
   .words dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .week { margin: 8px 0 0; padding: 0; list-style: none; display: flex; gap: 4px; max-width: 560px; text-align: center; font-variant-numeric: tabular-nums; }
+  .week li { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; padding: 6px 0 4px; border: 2px solid #d9c49a; border-top: 5px solid; border-radius: 6px; background: #fff; color: #17573a; }
+  .week b, .week s { font-size: 19px; line-height: 1.2; font-weight: 800; text-decoration: none; }
+  .week small { min-height: 1.2em; font-size: 11px; line-height: 1.2; font-weight: 700; white-space: nowrap; }
+  .week .past { color: #8a7f6c; background: linear-gradient(to top right, transparent 48%, #b3170f 48%, #b3170f 52%, transparent 52%), linear-gradient(to bottom right, transparent 48%, #b3170f 48%, #b3170f 52%, transparent 52%), #f3ead6; }
+  .week .today, .week .red { flex-grow: 1.6; }
+  .week .today { background: #ffe08a; outline: 3px solid #2b2320; }
   .faces { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; }
   .faces li { display: flex; align-items: center; gap: 8px; flex: 1 1 200px; padding: 4px 8px; border-radius: 10px; background: #f6d9a8; font-size: 14px; line-height: 1.2; }
   .faces img { width: 42px; height: 42px; object-fit: cover; object-position: 50% 0; }
@@ -189,7 +235,7 @@
   #inside .ware > :first-child { height: 78px; }
   #inside .ware small { font-size: 12px; line-height: 1.2; }
   #inside .ware:disabled { opacity: 1; }
-  #h-jump { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  #h-jump { grid-template-columns: repeat(9, minmax(0, 1fr)); }
   #h-jump button { padding: 4px 2px; min-width: 0; }
   #h-jump img { max-width: 100%; object-fit: contain; }
   #h-jump .open::after { content: ""; position: absolute; top: 4px; left: min(calc(50% + 16px), calc(100% - 13px)); width: 11px; height: 11px; border-radius: 50%; background: #e4572e; border: 2px solid #fff8ea; }
@@ -204,6 +250,8 @@
   .ask p { margin: 6px 0; }
   .ask input { width: 100%; font: inherit; font-size: 18px; color: inherit; background: #fff; border: 2px solid #2b2320; border-radius: 10px; padding: 8px 12px; margin-top: 4px; }
   .ask input:focus-visible { outline: 3px solid #1c6dd0; outline-offset: 2px; }
+  .ask h2 { margin: 12px 0 0; font-size: 16px; } #e-moods p { margin: 2px 0; font-size: 15px; line-height: 1.45; } #e-bar { width: 100%; height: 16px; accent-color: #e4572e; }
+  .ask > * > #e-moods { display: block; margin: 0; }
   .ask > * > div { display: flex; gap: 8px; margin-top: 12px; }
   .ask button { flex: 1; }
   #g-who button { display: flex; flex-direction: column; align-items: center; gap: 6px; } #g-who img { height: min(200px, 26vh); }
@@ -218,8 +266,9 @@
     #orders button { padding: 6px; gap: 0 6px; font-size: 13px; max-width: 170px; }
     #orders .face { width: 34px; height: 34px; grid-row: 1; }
     #orders b { align-self: center; }
-    #orders span:not(.face), #orders strong { grid-column: 1 / -1; }
-    #orders q { display: none; }
+    #orders span:not(.face), #orders strong, #orders em { grid-column: 1 / -1; }
+    #orders em, #orders q { font-size: 13px; }
+    #orders q:not(.sorry) { display: none; }
     kbd { display: none; }
     #actions { gap: 6px; margin-top: 8px; }
     #actions button { padding: 8px 10px; }
@@ -249,6 +298,15 @@
     #hint, #police, #stock { display: inline; font-size: 13px; } /* one line, so the vehicle stays large */
     #items { margin-top: 6px; }
     #orders { max-width: calc(100% - 288px); } /* the map keeps its place beside four long orders */
+    /* The orders stay as low as they were, the vehicle is behind them: the mood beside the face, and what the receiver of the chosen order says in one line below. */
+    #orders { position: relative; }
+    #orders .face { grid-row: 1 / span 2; }
+    #orders em:not(.warning) { grid-column: 2; line-height: 1; }
+    #orders .warning, #orders q.sorry { display: none; }
+    #orders .on .warning, #orders .on q.sorry { display: block; position: absolute; left: 0; top: calc(100% + 4px); margin: 0; padding: 2px 8px; white-space: nowrap;
+      background: #fff8ea; color: #2b2320; border: 2px solid #2b2320; border-radius: 10px; }
+    #orders .on .warning { color: #a3150d; }
+    #orders .on .warning + q.sorry { top: calc(100% + 30px); }
     #result { padding: 8px; }
     #card { width: min(760px, 100%); padding: 14px 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; align-items: center; }
     #card h1 { font-size: 22px; }
@@ -259,6 +317,7 @@
     #h-panel { max-height: none; flex-direction: column; align-items: stretch; justify-content: safe center; gap: 8px; padding: 8px 10px; border-top: 0; border-left: 3px solid #2b2320; }
     #h-panel .words { flex: none; }
     .words p { font-size: 13px; }
+    .week { gap: 3px; } .week li { border-width: 5px 1px 1px; } .week b, .week s { font-size: 13px; } .week small { font-size: 10px; }
     #h-left { font-size: 12px; top: 6px; left: 6px; }
     #stall header, #inside header { padding: 4px 12px; }
     #m-title, #h-title { font-size: 18px; }
@@ -279,7 +338,7 @@
     #m-detail { padding: 6px 10px; }
     #m-detail p { font-size: 13px; }
   }
-  @media (prefers-reduced-motion: reduce) { #market *, #room * { animation: none !important; transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { #market *, #room *, #r-fight * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
@@ -308,9 +367,17 @@
 </div>
 <div id="keys" hidden></div>
 <div id="result" hidden><div id="card" role="dialog" aria-modal="true" aria-labelledby="r-title">
-  <div><h1 id="r-title"></h1><p id="r-note"></p><div id="r-home" role="img" hidden></div>
+  <div><h1 id="r-title"></h1><p id="r-note"></p>
+    <div id="r-fight" role="img" hidden><div id="r-angry"></div><canvas id="r-player"></canvas>
+      <svg viewBox="0 0 320 128" stroke="#2b2320" stroke-width="2" stroke-linejoin="round">
+        <g id="r-plaster" transform="translate(240 40) rotate(-18)"><rect x="-15" y="-5" width="30" height="10" rx="5" fill="#f3c9a0"/><rect x="-5" y="-5" width="10" height="10" fill="#fff3e0" stroke-width="1"/></g>
+        <g class="stars" fill="#ffd23f"><path id="star" d="M196 14l3 7 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1z"/><use href="#star" x="42" y="-6"/><use href="#star" x="84" y="4"/></g>
+        <g class="sandal" transform="translate(160 108) rotate(-14)"><rect x="-24" y="-7" width="48" height="14" rx="7" fill="#e4572e"/><path d="M12 0L-4 -7M12 0L-4 7" stroke="#fff8ea" stroke-width="4"/></g>
+        <g class="dust" fill="#efe3cb"><circle cx="70" cy="84" r="38"/><circle cx="250" cy="84" r="38"/><circle cx="112" cy="50" r="38"/><circle cx="208" cy="50" r="38"/><circle cx="160" cy="38" r="36"/><circle cx="118" cy="100" r="34"/><circle cx="202" cy="100" r="34"/><circle cx="160" cy="76" r="50" stroke="none"/></g>
+      </svg></div>
+    <div id="r-home" role="img" hidden></div>
     <div id="r-who" hidden><div id="r-face" class="face"></div><p><b id="r-name"></b><br><span id="r-line"></span></p></div></div>
-  <div><table><tbody id="r-rows"></tbody></table><div id="r-buttons"></div></div>
+  <div><table><tbody id="r-rows"></tbody></table><button id="r-mood" hidden></button><div id="r-buttons"></div></div>
 </div></div>
 <div id="market" hidden><div id="stall" role="dialog" aria-modal="true" aria-labelledby="m-title">
   <header><h1 id="m-title" data-text="market"></h1><div id="m-status"></div><div id="m-basket" data-n=""></div><button id="m-close" class="main" data-text="market.close"></button></header>
@@ -342,16 +409,21 @@
   <div id="g-who"></div>
   <div><button id="g-cancel" data-text="company.cancel"></button></div>
 </section></div>
+<div id="mood" class="ask" hidden><section role="dialog" aria-modal="true" aria-labelledby="e-title">
+  <h1 id="e-title"></h1><meter id="e-bar" min="0" aria-hidden="true"></meter><p id="e-note"></p>
+  <div id="e-moods"></div>
+  <div><button id="e-close" class="main" data-text="happy.close"></button></div>
+</section></div>
 <div id="who" role="dialog" aria-modal="true" aria-labelledby="w-title" hidden><h1 id="w-title" data-text="rider.title"></h1><p data-text="rider.note"></p><div id="w-riders"></div></div>
-<script src="vendor/planck.min.js?v=5"></script>
-<script src="src/text.js?v=5"></script>
-<script src="src/sim.js?v=5"></script>
-<script src="src/receivers.js?v=5"></script>
-<script src="src/shop.js?v=5"></script>
-<script src="src/save.js?v=5"></script>
-<script src="src/art.js?v=5"></script>
-<script src="src/market.js?v=5"></script>
-<script src="src/home.js?v=5"></script>
-<script src="src/main.js?v=5"></script>
+<script src="vendor/planck.min.js?v=6"></script>
+<script src="src/text.js?v=6"></script>
+<script src="src/sim.js?v=6"></script>
+<script src="src/receivers.js?v=6"></script>
+<script src="src/shop.js?v=6"></script>
+<script src="src/save.js?v=6"></script>
+<script src="src/art.js?v=6"></script>
+<script src="src/market.js?v=6"></script>
+<script src="src/home.js?v=6"></script>
+<script src="src/main.js?v=6"></script>
 </body>
 </html>

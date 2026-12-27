@@ -8,31 +8,61 @@
   const { t, percent, money } = Texts, { EVENING, FURNITURE } = Shop, { el } = Market;
 
   // Everything is in metres. The room picture starts 0.65 m in front of the wall, and its things stand on y = 0 or nearer.
-  const ROOM = { width: 11.2, height: 3.65, front: 0.65 };
+  const ROOM = { width: 13.2, height: 3.65, front: 0.65 };
   const ROOMS = { phongtro: 'buongtro', canho: 'buongcanho', nharieng: 'buongnha' };
   // The pictures: how far below its foot one starts, its width and height.
   const SIZE = {
     bepnho: [0.12, 1.26, 1.5], beplon: [0.12, 1.36, 2.5], chieu: [0.14, 2.12, 1.15], nemgiuong: [0.14, 2.12, 1.15], tuao: [0.1, 1.02, 2.56],
     bannho: [0.12, 1.22, 1.2], dienthoai: [0.03, 0.26, 0.36], sotay: [0.05, 0.4, 0.22], dungcu: [0.1, 0.6, 0.52],
-    quat: [0.1, 0.6, 1.42], tulanh: [0.12, 0.76, 2.02], tivi: [0.12, 1.24, 1.36], chaucay: [0.1, 0.92, 1.62], tranh: [0.37, 1, 0.76],
+    quat: [0.1, 0.6, 1.42], tulanh: [0.12, 0.76, 2.02], tivi: [0.12, 1.24, 1.36], chaucay: [0.1, 0.92, 1.62], tranh: [0.37, 1, 0.76], lich: [0.47, 0.62, 0.94],
+    tamgao: [0.14, 1.64, 2.6], tamgaokin: [0.14, 1.64, 2.6], tamsen: [0.14, 1.64, 2.6], tamsenkin: [0.14, 1.64, 2.6], // kin: with the curtain closed
     vo: [0, 0.8, 1.75], chong: [0, 0.8, 1.87], be: [0, 0.7, 0.75], hocsinh: [0, 0.7, 1.3], cho: [0, 0.8, 0.77], meo: [0, 0.76, 0.57],
   };
-  // The middle and the foot of each thing, from the door on the left to the television.
+  // The middle and the foot of each thing, from the door on the left to the bathroom.
   const PLACES = {
-    door: [0.6, 0.14], vehicle: [2.05, 0], tools: [2.55, -0.46], stove: [3.95, 0], tulanh: [5.05, 0], phone: [5.95, 0.74], book: [6.5, 0.76],
-    wardrobe: [7.4, 0], bed: [9.05, 0], tranh: [9.1, 2.15], quat: [7.95, -0.4], tivi: [10.5, 0], chaucay: [0.55, -0.42],
+    door: [0.6, 0.14], vehicle: [2.05, 0], tools: [2.55, -0.46], stove: [3.95, 0], tulanh: [5.05, 0], phone: [6.2, 0.74], book: [6.57, 0.76],
+    wardrobe: [7.4, 0], bed: [9.05, 0], tranh: [9.1, 2.15], quat: [7.95, -0.4], tivi: [10.5, 0], chaucay: [0.55, -0.42], calendar: [8.26, 2.08], bath: [12.15, 0],
     spouse: [4.45, -0.3], baby: [5.4, -0.45], dog: [1.5, -0.5], cat: [9.45, 0.5],
   };
   const TABLE = [6.15, 0];
   const ON_MAT = 0.32; // the height of the cat on the bed with only a mat
   const IN_ROOM = ['xemay', 'bagac']; // the others are parked outside
-  // Where the player sits for each panel; elsewhere on the stool beside the table.
-  const SEATS = { stove: 2.95, garage: 3.45, bed: 8.6 }, SEAT = 6.95, TURNED = ['garage', 'phone', 'book', 'wardrobe', 'time', 'shop']; // facing left
-  
+
+  // The player. Each pose has its own pictures (tools/art/player.js): how far below the feet one starts, its width and height,
+  // and where the raised hand and the shoulder with the towel are, from the middle and from the feet. Another pose is one more line here and one there.
+  const POSES = {
+    dung: { size: [0.05, 0.96, 1.9], hand: [0.1, 1.2], shoulder: [0.04, 1.5] },
+    ngoi: { size: [0.05, 1.1, 1.66], hand: [0.25, 0.8], shoulder: [-0.02, 1.24] },
+  };
+  // One file per person, pose and outfit, with the first shoes on; below the picture `feet` metres of it again for each of the other shoes.
+  // One file per person and bed for the sleep, with the whole bed once for each outfit.
+  const SHEET = { feet: 0.42, shoes: ['bot', 'dep', 'thethao', 'ung'], outfits: ['vest', 'nang', 'baba', 'bong'] };
+  // Where the player is for each panel, looking to the right; left: the other way round. stool: sits on it, at the table.
+  const AT_TABLE = { x: 6.95, y: -0.45, pose: 'ngoi', left: true, stool: true };
+  const SPOTS = {
+    bed: { x: 8.75, y: -0.4, pose: 'ngoi', holds: 'nuoc' },
+    stove: { x: 3.05, y: -0.4, pose: 'dung' },
+    garage: { x: 3.3, y: -0.45, pose: 'dung', left: true },
+    phone: { x: 6.95, y: -0.35, pose: 'dung', left: true, holds: 'dienthoai' },
+    book: AT_TABLE,
+    time: AT_TABLE,
+    wardrobe: { x: 6.75, y: -0.4, pose: 'dung' },
+    shop: { x: 6.95, y: -0.35, pose: 'dung', left: true },
+    calendar: { x: 7.5, y: -0.45, pose: 'dung' },
+    bath: { x: 11, y: -0.4, pose: 'dung' },
+  };
+  const STOOL = [6.15, -0.3]; // in front of the table while nobody sits on it
+  function spot(p, panel) {
+    if (panel === 'stove' && p.today.cooked) return { ...AT_TABLE, holds: 'comtam' };
+    if (panel === 'time' && !Shop.hasKin(p)) return { ...AT_TABLE, holds: 'dienthoai' };
+    return SPOTS[panel];
+  }
+
   // The buttons along the bottom, in the order of the room. icon: a picture. does: the activities that are still open there.
   const CHIPS = [
     { id: 'garage', icon: 'dungcu', does: ['care', 'mend'] },
     { id: 'stove', icon: 'comtam', does: ['cook'] },
+    { id: 'bath', icon: 'tamgao' },
     { id: 'phone', icon: 'dienthoai' },
     { id: 'book', icon: 'sotay' },
     { id: 'wardrobe', icon: 'tuao' },
@@ -45,8 +75,21 @@
   const kin = (p) => Object.keys(Shop.FAMILY).filter((id) => Shop.has(p, id));
   const openOrders = (p) => p.orders.filter((_, i) => Shop.canTake(p, i)).length;
 
+  // The week of the calendar, from the day after the last bills to the next ones. bill: what is paid on that evening, in k.
+  function week(p) {
+    const { due, total } = Shop.bills(p), { billDays } = Shop.PRICES;
+    return Array.from({ length: billDays }, (_, i) => due - billDays + 1 + i)
+      .map((day) => ({ day, past: day < p.day, today: day === p.day, last: day === due, bill: day === due ? total : 0 }));
+  }
+  const billDay = (day) => day % Shop.PRICES.billDays === 0;
+  const billLine = (p) => {
+    const { due, total } = Shop.bills(p), days = due - p.day;
+    return total ? t(days ? 'day.billsIn' : 'home.billsTonight', { days, money: money(total) }) : t('home.noBills');
+  };
+
   // What is in the room: {id, picture, x, y, w, h, panel, name, ghost}. panel: what a tap opens. ghost: not bought yet, only to show its place.
-  function things(p, panel) {
+  // bathing: the player is behind the curtain.
+  function things(p, panel, bathing = false) {
     const at = (id, picture, opens, name, more) => ({ id, picture, x: PLACES[id][0], y: PLACES[id][1], panel: opens, name, ...more });
     const list = [
       at('door', null, 'leave', t('home.leave')),
@@ -57,6 +100,8 @@
       at('book', 'sotay', 'book', t('home.book')),
       at('wardrobe', 'tuao', 'wardrobe', t('home.wardrobe')),
       at('bed', Shop.owns(p, 'nem') || panel === 'shop' ? 'nemgiuong' : 'chieu', 'bed', t('home.bed')),
+      at('bath', (p.home.id === 'phongtro' ? 'tamgao' : 'tamsen') + (bathing ? 'kin' : ''), 'bath', t('home.bath')),
+      at('calendar', 'lich', 'calendar', t('home.calendarOn', { day: p.day })),
     ];
     if (IN_ROOM.includes(p.car)) list.push(at('vehicle', null, 'garage', t('home.garage'), { car: p.car }));
     for (const id of Object.keys(FURNITURE)) {
@@ -69,7 +114,7 @@
   }
 
   // ---- the panel under the room ----
-  // {title, lines, rows, faces, clothes, wares, buttons}. rows: [label, amount in k]. faces: [picture, name, road].
+  // {title, lines, rows, faces, days, clothes, wares, buttons}. rows: [label, amount in k]. faces: [picture, name, road]. days: see week().
   // A button: {key, label, act, go, stop, main}. act returns whether anything changed; go leads somewhere else.
   const full = (p) => (p.today.evening.length >= EVENING.room ? [t('home.full', { n: EVENING.room })] : []);
   const activity = (p, id, label) => ({ key: id, label, act: () => Shop.spend(p, id), stop: !!Shop.whyNot(p, id), main: true });
@@ -77,12 +122,14 @@
 
   // What dinner does to the next morning.
   function foodLine(p) {
-    const { spouse } = p.family, dinner = Shop.dinner(p), energy = percent(Shop.sleepEnergy(p));
-    if (p.today.cooked) return t('home.eaten');
-    if (dinner) return t(dinner.price ? `home.dinner.${spouse}` : `home.leftover.${spouse}`, { money: money(dinner.price) });
+    const { spouse } = p.family, dinner = Shop.dinner(p), energy = percent(Shop.wakeUp(p));
+    if (p.today.cooked) return t('home.eaten', { energy });
+    if (dinner) return t(dinner.price ? `home.dinner.${spouse}` : `home.leftover.${spouse}`, { money: money(dinner.price), energy });
     if (spouse) return t('home.noDinner', { money: money(Shop.mealPrice(p)), energy });
-    if (Shop.sleepEnergy(p) >= 1) return t('home.rested');
-    return p.ingredients ? t('home.canCook', { n: p.ingredients, energy }) : t('home.noFood', { energy, money: money(Shop.mealPrice(p)) });
+    if (Shop.sleepEnergy(p) >= 1) return t('home.rested', { energy });
+    const full = percent(Shop.wakeUp({ ...p, happy: Math.min(Shop.HAPPY.most, p.happy + Shop.MOODS.meal) }, true)); // a meal makes happy too
+    if (energy === full) return t('home.rested', { energy });
+    return p.ingredients ? t('home.canCook', { n: p.ingredients, energy, full }) : t('home.noFood', { energy, full, money: money(Shop.mealPrice(p)) });
   }
 
   const PANELS = {
@@ -100,6 +147,13 @@
       const alone = !p.family.spouse, buttons = [];
       if (alone && !p.today.cooked) buttons.push(p.ingredients ? activity(p, 'cook', t('home.cook')) : shopping(host));
       return { title: t('home.stove'), lines: [foodLine(p), ...(alone && !p.today.cooked ? full(p) : [])], buttons };
+    },
+    bath(p, host) {
+      const { washed, dust } = p.today, title = t('home.bath');
+      if (host.bathing) return { title, lines: [t(`home.bathing.${p.home.id === 'phongtro' ? 'phongtro' : 'canho'}`)], buttons: [] };
+      if (washed) return { title, lines: [t(dust ? 'home.bathAgain' : 'home.done.bath')], buttons: [] };
+      return { title, lines: [t(dust ? 'home.dusty' : 'home.clean', { n: dust }), t('home.bathNote', { n: EVENING.room })],
+        buttons: [{ key: 'bathe', label: t('home.bathe'), go: host.bathe, main: true, stop: !Shop.canBathe(p) }] };
     },
     garage(p) {
       const { evening, snapped } = p.today, car = Sim.VEHICLES[p.car].name.toLowerCase();
@@ -121,10 +175,14 @@
         faces: Shop.tomorrow(p).map(({ road, who }) => [`${who}cho`, Receivers.RECEIVERS[who].name, t(`road.${road}`)]), buttons: [] };
     },
     book(p) {
-      const { due, items, total } = Shop.bills(p), days = due - p.day;
-      return { title: t('home.book'), rows: [[t('wallet'), p.money], ...Object.entries(items).map(([id, cost]) => [t(`bill.${id}`), -cost])],
-        lines: [total ? t(days ? 'day.billsIn' : 'home.billsTonight', { days, money: money(total) }) : t('home.noBills'),
+      const { items } = Shop.bills(p), fight = Shop.fightBill(p);
+      return { title: t('home.book'), rows: [[t('wallet'), p.money], ...(fight ? [[t('home.fightBill', { day: fight.day }), -fight.cost]] : []),
+        ...Object.entries(items).map(([id, cost]) => [t(`bill.${id}`), -cost])],
+        lines: [billLine(p),
           p.money < 0 ? t('debt', { day: Shop.debtDay(p) }) : p.home.left ? t('home.loan', { n: p.home.left }) : ''].filter(Boolean), buttons: [] };
+    },
+    calendar(p) {
+      return { title: t('home.calendar'), lines: [t('home.week', { day: p.day, week: Math.ceil(p.day / Shop.PRICES.billDays) }), billLine(p)], days: week(p), buttons: [] };
     },
     wardrobe(p, host) {
       const clothes = Object.keys(Shop.CLOTHES).flatMap((kind) => p.clothes.filter((id) => id in Shop.CLOTHES[kind])
@@ -142,16 +200,38 @@
   const panel = (id, p, host) => PANELS[id](p, host);
 
   // ---- on screen ----
+  // The dust of the road on the picture of the player, more after every trip, up to three. → true, it is drawn.
+  function dusty(canvas, trips) {
+    if (!trips) return true;
+    const g = canvas.getContext('2d'), { width, height } = canvas, much = Math.min(3, trips) / 3, tint = g.createLinearGradient(0, 0, 0, height);
+    tint.addColorStop(0, `rgba(176,140,92,${0.18 * much})`);
+    tint.addColorStop(1, `rgba(176,140,92,${0.62 * much})`);
+    g.globalCompositeOperation = 'source-atop'; // only where the player is
+    g.fillStyle = tint;
+    g.fillRect(0, 0, width, height);
+    g.fillStyle = `rgba(104,76,44,${0.4 + 0.2 * much})`;
+    for (let i = 0; i < 130 * much; i++) { // smudges, always at the same places
+      g.beginPath();
+      g.arc(((i * 0.618) % 1) * width, Math.sqrt((i * 0.754 + 0.1) % 1) * height, (0.004 + 0.007 * ((i * 0.37) % 1)) * height, 0, 7);
+      g.fill();
+    }
+    g.globalCompositeOperation = 'source-over';
+    return true;
+  }
+
   // host: what the home needs from the game: purse(), save(), status(), picture(name), drawFigure and drawCar as in market.js,
-  // drawSeated(canvas, look), market(), leave(), sleep().
+  // drawPlayer(canvas, look, pose), drawAsleep(canvas, look, bed), market(), leave(), sleep().
   function create(host) {
     const $ = (id) => document.getElementById(id);
-    const strip = $('h-strip'), room = $('h-room'), box = $('h-panel'), player = el('canvas', 'seated');
+    const strip = $('h-strip'), room = $('h-room'), box = $('h-panel'), figure = el('canvas'), player = el('div', 'thing player', figure);
     const status = Market.statusLine(host, $('h-status'), $('h-said'));
     let inside = 'bed';    // the panel on screen
     let drawings = [];     // canvases still waiting for their pictures
     let fresh = null;      // the thing just bought, or the activity just done
-    let asleep = 0;        // timer: the light is going out
+    let asleep = 0;        // timer: the player lies down and the light is going out
+    let bathing = 0;       // timer: the player is behind the curtain
+    let last = null;       // the spot where the player was drawn
+    let walk = null;       // the way to the next one
 
     function img(name, className = '') {
       const e = el('img', className);
@@ -181,7 +261,7 @@
     $('h-close').onclick = host.leave;
 
     function enter(id) {
-      if (asleep) return;
+      if (asleep || (bathing && id !== 'leave')) return;
       if (id === 'leave') { host.leave(); return; }
       inside = id;
       fresh = null;
@@ -191,15 +271,80 @@
     }
     // The part of the room that belongs to the panel comes into view.
     function look(smooth = true) {
-      const seat = { garage: 2.4, stove: 3.7, wardrobe: 6.6, bed: 8.8, shop: ROOM.width / 2 }[inside] || 5.9;
+      const seat = { garage: 2.6, stove: host.purse().today.cooked ? 5.9 : 3.7, wardrobe: 7, calendar: 8, bed: 8.8, bath: 12, shop: ROOM.width / 2 }[inside] || 5.9;
       strip.scrollTo({ left: (seat / ROOM.width) * room.offsetWidth - strip.clientWidth / 2, behavior: smooth && !Market.calm() ? 'smooth' : 'instant' });
     }
 
-    // The light goes out, then the day is over.
+    // The page of today comes off the calendar, the player lies down, the light goes out, then the day is over.
     function sleep() {
       if (asleep) return;
+      asleep = setTimeout(() => { asleep = 0; $('room').classList.remove('dark'); host.sleep(); }, Market.calm() ? 0 : 1900);
+      draw();
+      look();
       $('room').classList.add('dark');
-      asleep = setTimeout(() => { asleep = 0; $('room').classList.remove('dark'); host.sleep(); }, Market.calm() ? 0 : 900);
+    }
+
+    // The bath is taken and saved at once, what follows is only to look at: the curtain closes, and opens again on a fresh player.
+    function bathe() {
+      if (bathing || asleep || !Shop.bathe(host.purse())) return;
+      host.save();
+      fresh = null;
+      bathing = setTimeout(() => { bathing = 0; draw(); say(); }, Market.calm() ? 1500 : 3200);
+      draw();
+      look();
+      say();
+    }
+    // The first line of the panel, for a screen reader.
+    const say = () => { const line = box.querySelector('p'); if (line) $('h-said').textContent = line.textContent; };
+
+    // The player goes to the spot of the panel: always on foot, and sits down only there.
+    const LYING = 'lying', BATHING = 'bathing';
+    const seen = (at) => at && at !== LYING && at !== BATHING;
+    function drawPlayer(p) {
+      const look = Shop.look(p), to = asleep || fresh === 'nap' ? LYING : bathing ? BATHING : spot(p, inside), from = last;
+      if (walk) { walk.onfinish = null; walk.cancel(); walk = null; }
+      last = to;
+      player.hidden = !seen(to);
+      if (player.hidden) return;
+      const show = ({ x, y, pose, left, stool, holds }) => {
+        const [foot, w, h] = POSES[pose].size, [handX, handY] = POSES[pose].hand, [shoulderX, shoulderY] = POSES[pose].shoulder;
+        put(player, { x, y, w, h, foot });
+        player.classList.toggle('turned', !!left);
+        const things = [];
+        if (stool) things.push(img('ghenhua', 'stool'));
+        if (holds) {
+          const held = img(holds, 'held');
+          held.style.left = `${50 + (handX / w) * 100}%`;
+          held.style.bottom = `${((handY + foot) / h) * 100}%`;
+          things.push(held);
+        }
+        if (p.today.washed && !p.today.dust) {
+          const towel = img('khantam', 'towel');
+          towel.style.left = `${50 + (shoulderX / w) * 100}%`;
+          towel.style.top = `${(1 - (shoulderY + foot) / h) * 100}%`;
+          things.push(towel);
+        }
+        if (fresh === 'cook') things.push(el('i', 'steams', '♨'));
+        if (fresh === 'time' && !Shop.hasKin(p)) things.push(el('i', 'loves', '♥'));
+        player.replaceChildren(...things.filter((e) => e.className === 'stool'), figure, ...things.filter((e) => e.className !== 'stool'));
+        drawings = drawings.filter(([canvas]) => canvas !== figure);
+        const paint = (canvas) => host.drawPlayer(canvas, look, pose) && dusty(canvas, p.today.dust);
+        if (!paint(figure)) drawings.push([figure, paint]);
+      };
+      if (!seen(from) || Market.calm() || (from.x === to.x && from.y === to.y)) { show(to); return; }
+      show({ ...to, pose: 'dung', left: to.x < from.x, stool: false, holds: '' });
+      const place = ({ x, y }) => ({ left: `calc(${x - POSES.dung.size[1] / 2} * var(--u))`, bottom: `calc(${ROOM.front + y - POSES.dung.size[0]} * var(--u))` });
+      walk = player.animate([place(from), place(to)], { duration: 350 + 130 * Math.abs(to.x - from.x), easing: 'ease-in-out' });
+      player.classList.add('walks');
+      walk.onfinish = () => { walk = null; player.classList.remove('walks'); show(to); };
+    }
+
+    // A page of the calendar: the number of the day, red when the bills are due.
+    function page(day, className = '') {
+      const e = el('b', `page ${className}`, day);
+      e.style.setProperty('--digits', Math.max(2, String(day).length));
+      e.classList.toggle('red', billDay(day));
+      return e;
     }
 
     function draw() {
@@ -208,7 +353,7 @@
       $('h-title').textContent = t(`place.${p.home.id}`);
       room.style.backgroundImage = `url(${host.picture(ROOMS[p.home.id])})`;
       room.classList.toggle('day', openOrders(p) > 0);
-      const list = things(p, inside).sort((a, b) => a.x - b.x);
+      const list = things(p, inside, !!bathing).sort((a, b) => a.x - b.x);
       room.replaceChildren(el('i', 'sky'), ...list.map((e) => {
         const b = el(e.panel ? 'button' : 'div', 'thing');
         if (e.panel) {
@@ -227,19 +372,19 @@
           return put(b, { ...e, w: 1.95, h: 1.3 });
         }
         b.append(img(e.picture));
+        if (e.id === 'calendar') b.append(...(asleep ? [page(p.day + 1), page(p.day, 'torn')] : [page(p.day)]));
+        if (e.id === 'bed' && (asleep || fresh === 'nap')) b.append(drawn((canvas) => host.drawAsleep(canvas, Shop.look(p), e.picture)));
         if (e.ghost) b.append(el('b', 'tag', money(FURNITURE[e.id].price)));
+        if (e.id === 'bath' && bathing) b.append(...[1, 2, 3].map(() => el('i', 'steams', '♨')), el('i', 'drops'), el('i', 'splash'));
         if (e.id === 'table' && p.today.cooked) b.append(img('comtam', 'meal'));
+        b.classList.toggle('kin', kin(p).includes(e.id));
         if (kin(p).includes(e.id) && p.today.evening.includes('time')) b.append(el('i', 'loves', '♥'));
         return put(b, e);
       }));
-      // The player takes the stool along, and sits on the edge of the bed.
-      const holds = inside === 'bed' ? 'nuoc' : inside === 'stove' && p.today.cooked ? 'comtam' : inside === 'time' && !Shop.hasKin(p) ? 'dienthoai' : '';
-      const seat = put(el('div', `thing player ${TURNED.includes(inside) ? 'turned' : ''}`, ...(inside === 'bed' ? [] : [img('ghenhua')]), player, ...(holds ? [img(holds, 'held')] : [])), { x: SEATS[inside] || SEAT, y: -0.45, w: 1.1, h: 1.75 });
-      if (fresh === 'cook') seat.append(el('i', 'steams', '♨'));
-      if (fresh === 'time' && !Shop.hasKin(p)) seat.append(el('i', 'loves', '♥'));
-      room.append(seat);
-      // Hat and mask come off at home, except in front of the wardrobe.
-      drawings.push([player, (canvas) => host.drawSeated(canvas, inside === 'wardrobe' ? Shop.look(p) : { ...Shop.look(p), hat: null, mask: null })]);
+      if (!spot(p, inside).stool || asleep) room.append(put(el('div', 'thing', img('ghenhua')), { x: STOOL[0], y: STOOL[1], w: 0.54, h: 0.6 }));
+      room.append(player);
+      player.classList.remove('walks');
+      drawPlayer(p);
 
       $('h-left').textContent = busy > 0 ? t('home.left', { n: busy }) : t('home.full', { n: EVENING.room });
       $('h-left').dataset.n = busy;
@@ -248,10 +393,10 @@
       CHIPS.forEach(({ id, icon, does = [] }, i) => {
         chips[i].lastChild.textContent = t(id === 'time' && !near.length ? 'home.chip.call' : `home.chip.${id}`);
         if (!icon) chips[i].firstChild.src = host.picture(near.length ? kinPicture(p, near[0]) : 'dienthoai');
-        chips[i].classList.toggle('open', does.some((a) => !Shop.whyNot(p, a)));
+        chips[i].classList.toggle('open', (id === 'bath' ? Shop.canBathe(p) : does.some((a) => !Shop.whyNot(p, a))));
         if (id === inside) chips[i].setAttribute('aria-current', true); else chips[i].removeAttribute('aria-current');
       });
-      drawPanel(panel(inside, p, { ...host, sleep }));
+      drawPanel(panel(inside, p, { ...host, sleep, bathe, bathing: !!bathing }));
       status.draw();
       if (inside === 'phone') host.save(); // tomorrow's orders are drawn by looking at them
       const again = focused && $('room').querySelector(`[data-key="${focused}"]:enabled`);
@@ -259,17 +404,24 @@
     }
     const focusFirst = () => (box.querySelector('.main:enabled') || $('h-close')).focus({ preventScroll: true });
 
-    function drawPanel({ title, lines, rows = [], faces = [], clothes = [], wares = [], buttons }) {
+    function drawPanel({ title, lines, rows = [], faces = [], days = [], clothes = [], wares = [], buttons }) {
       const words = el('div', 'words', el('h2', '', title), ...lines.map((line) => el('p', '', line)));
       if (rows.length) words.append(el('dl', '', ...rows.map(([label, amount]) => el('div', amount < 0 ? 'bad' : '', el('dt', '', label), el('dd', '', money(amount))))));
       if (faces.length) words.append(el('ul', 'faces', ...faces.map(([picture, name, road]) => el('li', '', img(picture), el('span', '', el('b', '', name), road)))));
+      if (days.length) {
+        words.append(el('ol', 'week', ...days.map(({ day, past, today, last, bill }) => {
+          const e = el('li', [past && 'past', today && 'today', last && 'red'].filter(Boolean).join(' '), el(past ? 's' : 'b', '', day), el('small', '', bill ? money(bill) : today ? t('home.today') : ''));
+          if (today) e.setAttribute('aria-current', 'date');
+          return e;
+        })));
+      }
       const act = (key, what) => () => {
-        if (asleep || !what()) return;
+        if (asleep || bathing || !what()) return;
         fresh = key;
         host.save();
         draw();
-        const done = box.querySelector('p');
-        if (done && !FURNITURE[key]) $('h-said').textContent = done.textContent;
+        if (key === 'cook') look(); // the meal is eaten at the table
+        if (!FURNITURE[key]) say();
       };
       const tiles = [...clothes.map(({ key, kind, name, on, act: wear }) => {
         const b = el('button', 'ware', drawn((canvas) => host.drawFigure(canvas, { ...Shop.look(host.purse()), [kind]: key }, Market.CLOSE_UP[kind])), el('span', '', name));
@@ -297,7 +449,9 @@
     return {
       open(id = 'bed') {
         inside = id;
-        fresh = null;
+        fresh = last = null;
+        clearTimeout(bathing);
+        bathing = 0;
         status.forget();
         draw();
         look(false);
@@ -321,5 +475,5 @@
     };
   }
 
-  return { ROOM, SIZE, PLACES, CHIPS, things, panel, create };
+  return { ROOM, SIZE, PLACES, CHIPS, POSES, SHEET, spot, week, things, panel, create };
 });

@@ -18,7 +18,9 @@
   // 9: the player can marry, have a baby and keep pets (`family` in the purse).
   // 10: the depot has a fixed stock for the day (`stock` in the purse, `used` in a trip).
   // 11: things to do at home (`furniture`, `next` and `care` in the purse, `nap`, `evening` and `snapped` in `today`, `snapped` in `trip`).
-  const VERSION = 11;
+  // 12: the receivers get angry (`anger` and `sorry` in the purse, `by` in the crash of a day).
+  // 13: happiness and the bath (`happy` and `beaten` in the purse, `washed`, `dust` and `moods` in `today`).
+  const VERSION = 13;
   // Before version 1 the purse and every record had their own key. They are read once and never changed.
   const OLD_PURSE_KEY = 'cho-hang-purse', OLD_BEST_KEY = 'cho-hang-best-';
 
@@ -29,7 +31,7 @@
   function load(storage, roads) {
     const best = (read) => Array.from({ length: roads }, (_, i) => pay(read(i)));
     // A purse from before version 2 wakes up on its day and gets the orders of that day.
-    const old = (p) => (Shop.isWallet(p) ? Shop.morning(Object.assign(p, { rider: null, ingredients: 0, helmet: false, home: Shop.rentedRoom(), company: null, family: Shop.single(), ...Shop.bare(), ...Shop.wardrobe() })) : p);
+    const old = (p) => (Shop.isWallet(p) ? Shop.morning(Object.assign(p, { rider: null, ingredients: 0, helmet: false, home: Shop.rentedRoom(), company: null, family: Shop.single(), ...Shop.bare(), ...Shop.wardrobe(), ...Shop.peace(), ...Shop.cheer() })) : p);
     // Version 2 goes on with its day. A trip that tipped over back then had no bill, so it gets none now.
     const noCrash = (p) => {
       if (!Shop.isWallet(p)) return;
@@ -70,6 +72,15 @@
       if (p.today && typeof p.today === 'object') Object.assign(p.today, Shop.atHome(), { evening: p.today.cooked ? ['cook'] : [] });
       if (p.trip && typeof p.trip === 'object') p.trip.snapped = 0;
     };
+    // Before version 12 no receiver got angry.
+    const calm = (p) => { if (Shop.isWallet(p)) Object.assign(p, Shop.peace()); };
+    // Before version 13 nobody was happy or unhappy. The dust of the trips of today is on already.
+    const neutral = (p) => {
+      if (!Shop.isWallet(p)) return;
+      Object.assign(p, Shop.cheer());
+      const { washed, dust, moods } = Shop.atHome();
+      if (p.today && typeof p.today === 'object') Object.assign(p.today, { washed, dust, moods }, Array.isArray(p.orders) && { dust: p.orders.filter((o) => o && o.done).length });
+    };
     // Everybody starts in the same clothes. No version of its own: version 6 was played for a while without them.
     const dress = (p) => { if (Shop.isWallet(p) && p.clothes === undefined && p.worn === undefined) Object.assign(p, Shop.wardrobe()); };
     const purse = (p) => (Shop.isPurse(p) ? p : Shop.newPurse());
@@ -91,6 +102,8 @@
       if (save.v < 9) alone(save.purse);
       if (save.v < 10) noDepot(save.purse);
       if (save.v < 11) bareHome(save.purse);
+      if (save.v < 12) calm(save.purse);
+      if (save.v < 13) neutral(save.purse);
     }
     dress(save.purse);
     // The next write replaces a damaged save: keep a copy to look into.

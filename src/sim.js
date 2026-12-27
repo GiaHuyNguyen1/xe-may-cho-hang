@@ -103,9 +103,10 @@
   // What the bike and the rider start a trip with. The market changes it (shop.js).
   // No fuel given means a full tank. rate: what the order pays, as a share of the price list in ITEMS.
   // burn: the fuel it uses, times this.
+  // tips: the tip of the customer, times this.
   // clock: seconds the customer already waited, from a trip with the same order that was stopped halfway.
   // stock: how many goods of each kind the depot has left today, null for as many as the order wants.
-  const KIT = { rate: 1, clock: 0, stock: null, vehicle: 'xemay', straps: 0, fuel: null, energy: 1, water: 0, engine: false, shocks: false, brakes: false, burn: 1 };
+  const KIT = { rate: 1, tips: 1, clock: 0, stock: null, vehicle: 'xemay', straps: 0, fuel: null, energy: 1, water: 0, engine: false, shocks: false, brakes: false, burn: 1 };
 
   const ITEMS = {
     mi:   { w: 0.45, h: 0.32, mass: 7,  price: 40,  color: '#e4572e' },
@@ -674,7 +675,7 @@
       const dropped = loaded.reduce((s, i) => s + i.price, 0) - base;
       const onTime = !flipped && this.arriveTime !== null && this.arriveTime <= this.level.limit;
       const early = onTime && this.arriveTime <= this.level.early;
-      const tip = Math.round(base * (early ? TUNE.earlyTipRate : onTime ? TUNE.tipRate : 0));
+      const tip = Math.round(base * this.kit.tips * (early ? TUNE.earlyTipRate : onTime ? TUNE.tipRate : 0));
       const dropFee = Math.round(dropped * TUNE.dropRate);
       const lateFee = onTime ? 0 : Math.round(base * TUNE.lateRate);
       return {

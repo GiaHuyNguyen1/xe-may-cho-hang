@@ -151,16 +151,21 @@
     };
     strip.onpointerup = strip.onpointercancel = () => { grip = null; };
   }
+  function statusPart(text, bad, act) {
+    const e = el(act ? 'button' : 'span', [bad && 'bad', act && 'why'].filter(Boolean).join(' '), text);
+    if (act) { e.dataset.key = 'why'; e.onclick = act; }
+    return e;
+  }
   // The numbers on top. draw(): the ones that have just changed light up, and spent money falls out of the wallet.
-  // said: where a screen reader hears what was paid.
+  // said: where a screen reader hears what was paid. A part with an `act` is a button that explains the number.
   function statusLine(host, box, said) {
     let seen = null; // money and other numbers when they were last drawn
     return {
       forget() { seen = null; said.textContent = ''; },
       draw() {
         const parts = host.status(), wallet = host.purse().money, spent = seen ? seen.money - wallet : 0;
-        box.replaceChildren(...parts.map(([text, bad], i) => {
-          const e = el('span', bad ? 'bad' : '', text);
+        box.replaceChildren(...parts.map(([text, bad, act], i) => {
+          const e = statusPart(text, bad, act);
           if (seen && seen.parts[i] && seen.parts[i][0] !== text) e.classList.add('new');
           if (i === 1 && spent > 0) {
             e.append(el('i', 'spent', `−${money(spent)}`));
@@ -393,5 +398,5 @@
     };
   }
 
-  return { STALLS, SPOUSE, CLOSE_UP, stallOf, wares, create, el, calm, draggable, statusLine };
+  return { STALLS, SPOUSE, CLOSE_UP, stallOf, wares, create, el, calm, draggable, statusLine, statusPart };
 });

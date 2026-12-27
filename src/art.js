@@ -81,8 +81,32 @@
     }
     return true;
   }
+  // The player at home without hat and mask, filling a canvas that has the size of the pose. The sheets are described in home.js.
+  // Only what is worn now is loaded: there are too many to load all of them ahead.
+  function drawPlayer(canvas, { who, outfit, shoes }, pose) {
+    const image = get(who + pose + outfit);
+    if (!image) return false;
+    const { SHEET, POSES } = window.Home, { width, height } = canvas, g = canvas.getContext('2d');
+    const h = POSES[pose].size[2], pair = SHEET.shoes.indexOf(shoes), metre = image.naturalHeight / (h + SHEET.feet * (SHEET.shoes.length - 1));
+    // The strip `from` metres down the picture, drawn below the line `top` of the canvas: a whole pixel, so that no seam shows.
+    const cut = (from, tall, top) => { g.clearRect(0, top, width, height - top); g.drawImage(image, 0, from * metre, image.naturalWidth, tall * metre, 0, top, width, height - top); };
+    cut(0, h, 0);
+    if (pair > 0) {
+      const top = Math.ceil((1 - SHEET.feet / h) * height), tall = (1 - top / height) * h;
+      cut(h + SHEET.feet * pair - tall, tall, top);
+    }
+    return true;
+  }
+  // The bed with the player in it, filling a canvas of the size of the bed.
+  function drawAsleep(canvas, { who, outfit }, bed) {
+    const image = get(`${who}nam${bed}`), { outfits } = window.Home.SHEET;
+    if (!image) return false;
+    const tall = image.naturalHeight / outfits.length;
+    canvas.getContext('2d').drawImage(image, 0, outfits.indexOf(outfit) * tall, image.naturalWidth, tall, 0, 0, canvas.width, canvas.height);
+    return true;
+  }
   // What the first road did not ask for, and the homes: those stand on a panel, not in the world, so they have no box.
   addEventListener('load', () => [...Object.keys(BOX), ...Object.keys(Shop.HOMES)].forEach(get));
 
-  window.Art = { BOX, LOOKS, url, get, draw, drawRider };
+  window.Art = { BOX, LOOKS, url, get, draw, drawRider, drawPlayer, drawAsleep };
 })();

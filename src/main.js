@@ -219,18 +219,42 @@
       [t('status.wallet', { money: money(purse.money) }), purse.money < 0],
       [t('status.fuel', { car: name, fuel: one(car.fuel), tank }), car.fuel < tank * 0.2],
       [t('status.energy', { energy: percent(purse.energy) }), purse.energy < TUNE.tiredBelow],
+      [t('status.happy', { n: purse.happy }), purse.happy < LOW_SPIRITS, () => openMood()],
       [t('status.water', { water: purse.water })],
       ...(total ? [[t(days ? 'status.billsIn' : 'status.billsTonight', { days, money: money(total) }), days < 2 && purse.money < total]] : []),
     ];
   }
   function drawStatus() {
-    $('status').replaceChildren(...statusParts().map(([str, bad]) => {
-      const el = document.createElement('span');
-      el.textContent = str;
-      el.className = bad ? 'bad' : '';
-      return el;
-    }));
+    $('status').replaceChildren(...statusParts().map((part) => window.Market.statusPart(...part)));
   }
+
+  // ---- happiness, explained ----
+  const LOW_SPIRITS = 25; // red below this
+  const moodList = (moods) => Object.entries(moods).sort(([, a], [, b]) => b - a).map(([id, by]) => `${t(`mood.${id}`)}\u00a0${Texts.change(by)}`).join(' · ');
+  let moodFrom = null; // where the focus was
+  // What the number means and what moved it. moods, happy: those of the day that is over, else those of today.
+  function openMood({ moods, happy } = { moods: purse.today.moods, happy: purse.happy }) {
+    const p = { ...purse, happy }, tips = Shop.tipFactor(p) - 1, energy = Shop.cheerEnergy(p);
+    const causes = Object.entries(Shop.MOODS).map(([id, by]) => [id === 'drop' ? t('happy.each', { cause: t('mood.drop') }) : t(`mood.${id}`), by]);
+    const lists = [['happy.today', moodList(moods) || t('happy.nothing')], ...[['happy.up', 1], ['happy.down', -1]].map(([title, side]) =>
+      [title, [...causes, ...(side < 0 ? [[t('mood.day'), -Shop.dayTakes(p)]] : [])].filter(([, by]) => by * side > 0).map(([name, by]) => `${name}\u00a0${Texts.change(by)}`).join(' · ')])];
+    $('e-title').textContent = t('happy.title', { n: happy, most: Shop.HAPPY.most });
+    $('e-bar').value = happy;
+    $('e-bar').max = Shop.HAPPY.most;
+    const effect = t(tips > 0 ? 'happy.more' : tips < 0 ? 'happy.less' : 'happy.even', { tips: one(Math.abs(tips) * 100), energy: one(Math.abs(energy) * 100) });
+    $('e-note').textContent = `${effect} ${t('happy.never')}`;
+    $('e-moods').replaceChildren(...lists.flatMap(([title, line]) => [Object.assign(document.createElement('h2'), { textContent: t(title) }), Object.assign(document.createElement('p'), { textContent: line })]));
+    moodFrom = document.activeElement;
+    $('mood').hidden = false;
+    $('mood').firstElementChild.scrollTop = 0;
+    $('e-close').focus({ preventScroll: true });
+  }
+  function closeMood() {
+    $('mood').hidden = true;
+    if (moodFrom && moodFrom.isConnected) moodFrom.focus({ preventScroll: true });
+  }
+  $('e-close').onclick = closeMood;
+  $('mood').onclick = (e) => { if (e.target === $('mood')) closeMood(); };
 
   // ---- small map of the whole road ----
   const route = $('route'), map = route.getContext('2d');
@@ -289,18 +313,22 @@
     map.fillStyle = '#e4572e'; map.fill(); map.lineWidth = 2; map.strokeStyle = INK; map.stroke();
   }
 
-  // One order of the day: who waits, where, what it pays, and whether it can be taken.
+  // One order of the day: who waits, how angry they are, where, what it pays, and whether it can be taken.
+  const TEMPERS = { calm: () => t('temper.calm'), annoyed: () => t('temper.annoyed'), furious: () => t('temper.furious') };
   function orderCard(order, i) {
     const who = Receivers.RECEIVERS[order.who], { done } = order, on = i === orderIndex;
     const b = button('', () => { if (i !== orderIndex) open(i); }), face = document.createElement('span');
     face.className = 'face';
-    face.style.backgroundImage = `url(${Art.url(order.who + (done ? done.mood : 'cho'))})`;
-    const lines = [['b', who.name], ['span', LEVELS[order.road].name],
+    const temper = Shop.temper(purse, order.who), sorry = !done && purse.sorry.includes(order.who);
+    face.style.backgroundImage = `url(${Art.url(order.who + (done ? done.mood : temper === 'calm' ? 'cho' : 'buc'))})`;
+    const lines = [['b', who.name], ...(done ? [] : [['em', TEMPERS[temper](), temper]]), ['span', LEVELS[order.road].name],
       done ? ['strong', t('order.done', { delivered: done.delivered, loaded: done.loaded, pay: signed(done.pay) })]
         : Shop.canTake(purse, i) ? ['strong', t('order.pays', { money: money(Shop.orderValue(purse, order)) }) + (order.clock ? t('order.waited', { seconds: Math.ceil(order.clock) }) : '')]
           : ['strong', t(Shop.fits(LEVELS[order.road], purse.car) ? 'order.soldOut' : 'order.noAccess')]];
-    if (on) lines.push(['q', who.lines.cho]);
-    b.append(face, ...lines.map(([tag, str]) => { const el = document.createElement(tag); el.textContent = str; return el; }));
+    if (!done && temper === 'furious') lines.push(['em', t('temper.warning'), 'warning']);
+    if (sorry) lines.push(['q', t(`who.${order.who}.sorry`), 'sorry']);
+    else if (on) lines.push(['q', who.lines.cho]);
+    b.append(face, ...lines.map(([tag, str, kind = '']) => { const el = document.createElement(tag); el.textContent = str; el.className = kind; return el; }));
     b.className = on ? 'on' : done ? 'done' : '';
     b.disabled = !Shop.canTake(purse, i);
     b.setAttribute('aria-pressed', on);
@@ -348,10 +376,12 @@
 
   // ---- the panel after a trip, before bed and in the morning ----
   // who: [receiver, mood]. home: id of the home to show. rows: [label, amount in k]. buttons: [label, what it does], the main one first.
-  function showCard({ title, note = '', who, home, rows = [], buttons }) {
+  function showCard({ title, note = '', who, home, fight, rows = [], mood, buttons }) {
     $('r-title').textContent = title;
     $('r-note').textContent = note;
     $('r-who').hidden = !who;
+    $('r-fight').hidden = !fight;
+    $('r-face').hidden = !!fight; // that face is in the fight
     if (who) {
       const [id, mood] = who, { name, lines } = Receivers.RECEIVERS[id];
       $('r-face').style.backgroundImage = `url(${Art.url(id + mood)})`;
@@ -368,15 +398,34 @@
       for (const c of [label, money(amount)]) { const td = document.createElement('td'); td.textContent = c; tr.append(td); }
       return tr;
     }));
+    $('r-mood').hidden = !mood;
+    if (mood) {
+      $('r-mood').replaceChildren(...[t('day.happy'), `${mood.happy}`, moodList(mood.moods)].map((str, i) => Object.assign(document.createElement(['span', 'b', 'small'][i]), { textContent: str })));
+      $('r-mood').onclick = () => openMood(mood);
+    }
     $('r-buttons').replaceChildren(...buttons.map(([label, act], i) => {
       const b = button(label, act);
       b.className = i ? '' : 'main';
       return b;
     }));
     $('result').hidden = false;
+    if (fight) drawFight(fight);
     if (sim.phase !== 'done') refresh();
     $('card').scrollTop = 0;
     $('r-buttons').firstChild.focus({ preventScroll: true });
+  }
+
+  // The fight, comic and without a scratch: the dust hides it, and when it settles the player wears a plaster. The rest is in index.html.
+  function drawFight(who) {
+    const canvas = $('r-player'), { width, height } = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    if (!width) return; // the card was closed before the pictures were there
+    $('r-fight').setAttribute('aria-label', t('fight.scene'));
+    $('r-angry').style.backgroundImage = `url(${Art.url(who + 'buc')})`;
+    const g = canvas.getContext('2d'), look = Shop.look(purse), scale = height * dpr / 0.62;
+    canvas.width = width * dpr; canvas.height = height * dpr;
+    g.translate(canvas.width / 2, canvas.height); g.scale(scale, -scale); g.translate(-0.15, -0.6);
+    const drawn = [look.who + 'dau', `${look.who}xemay${look.outfit}`, look.hat || look.who + 'mu'].map((name) => Art.draw(g, name)); // the picture of the head has no top without something on it
+    if (drawn.includes(false)) requestAnimationFrame(() => drawFight(who));
   }
 
   const toMarket = () => [t('market'), openMarket], toBed = () => [t('home'), goHome];
@@ -390,7 +439,7 @@
   function showTrip() {
     track();
     const r = sim.result(), { record, fine } = closeTrip(), order = purse.orders[orderIndex];
-    if (r.flipped) { showCrash(); return; }
+    if (purse.today.crash) { showCrash(); return; }
     const rows = [[t('trip.goods'), r.base]];
     if (r.delivered && r.time !== null) {
       const time = one(r.time);
@@ -409,22 +458,23 @@
     });
   }
 
-  // The crash of the day: what it cost and why the day is over. It is paid already, so this can be shown
-  // again after a reload. The only way on is the next morning.
+  // The crash of the day, or the fight with a receiver: what it cost and why the day is over. It is paid already, so this
+  // can be shown again after a reload. The only way on is the next morning.
   function showCrash() {
     const { crash } = purse.today, order = purse.orders[crash.order], { pay, mood } = order.done;
-    const left = purse.orders.filter((o) => !o.done).length;
+    const left = purse.orders.filter((o) => !o.done).length, { by } = crash;
     showCard({
-      title: t('crash.title'),
+      title: t(by ? 'fight.title' : 'crash.title'),
       note: [
-        t(crash.back ? 'crash.back' : 'crash.front'), t('crash.speed', { speed: Math.round(crash.speed * 3.6) }),
-        crash.helmet ? t('crash.helmet') : t('crash.noHelmet', { money: money(Shop.PRICES.helmet) }),
+        ...(by ? [t('fight.note', { who: Receivers.RECEIVERS[by].name })]
+          : [t(crash.back ? 'crash.back' : 'crash.front'), t('crash.speed', { speed: Math.round(crash.speed * 3.6) }),
+            crash.helmet ? t('crash.helmet') : t('crash.noHelmet', { money: money(Shop.PRICES.helmet) })]),
         t(left ? 'crash.dayLost' : 'crash.day', { n: left }), t('crash.tomorrow', { energy: percent(Shop.HOSPITAL_ENERGY) }),
         ...(purse.money < 0 ? [debtNote()] : []),
       ].join(' '),
-      who: [order.who, mood],
-      rows: [...(pay ? [[t('crash.goods'), pay]] : []), [t('crash.hospital'), -crash.hospital],
-        [t('crash.repair', { car: VEHICLES[purse.car].name.toLowerCase() }), -crash.repair],
+      who: [order.who, by ? 'buc' : mood], fight: by,
+      rows: [...(pay ? [[t(by ? 'stopped.pay' : 'crash.goods'), pay]] : []), [t(by ? 'fight.hospital' : 'crash.hospital'), -crash.hospital],
+        ...(by ? [] : [[t('crash.repair', { car: VEHICLES[purse.car].name.toLowerCase() }), -crash.repair]]),
         ...(order.fine ? [[t('crash.fine'), -order.fine]] : []), [t('wallet'), purse.money]],
       buttons: [[t('crash.go'), sleep]],
     });
@@ -432,7 +482,7 @@
 
   // The page was closed on the way: what became of that trip.
   function showStopped(trip) {
-    if (trip.crash) { showCrash(); return; }
+    if (purse.today.crash) { showCrash(); return; }
     const order = purse.orders[trip.order], who = Receivers.RECEIVERS[order.who].name;
     showCard({
       title: t(trip.over ? 'stopped.over' : 'stopped.halfway'),
@@ -473,7 +523,8 @@
     const day = Shop.endDay(purse), earned = day.crew.reduce((sum, c) => sum + c.earned, 0), wages = day.crew.reduce((sum, c) => sum + c.wage, 0);
     const rows = [[t('day.trips'), day.trips]];
     if (day.fines) rows.push([t('day.fines'), -day.fines]);
-    if (day.crash) rows.push([t('crash.hospital'), -day.crash.hospital], [t('day.repair'), -day.crash.repair]);
+    if (day.crash && day.crash.by) rows.push([t('fight.hospital'), -day.crash.hospital]);
+    else if (day.crash) rows.push([t('crash.hospital'), -day.crash.hospital], [t('day.repair'), -day.crash.repair]);
     if (day.market) rows.push([t('day.market'), -day.market]);
     if (day.meal && day.meal.price) rows.push([t('day.meal'), -day.meal.price]);
     if (day.spouse) rows.push([t(`day.spouse.${day.spouse.who}`), day.spouse.earned]);
@@ -491,7 +542,7 @@
     const { due, total } = Shop.bills(purse), days = due - purse.day, home = purse.home.id;
     const ahead = day.money < 0 ? debtNote() : total ? t(days ? 'day.billsIn' : 'day.billsTomorrow', { days, money: money(total) }) : '';
     showCard(day.lost ? { title: t('lost.title', { day: day.day }), rows, home, note: t('lost.note', { n: Shop.PRICES.debtBills }), buttons: [[t('lost.again'), () => { openNext(); askWho(); }]] }
-      : { title: t('day.over', { day: day.day }), rows, home, buttons: [[t('day.next', { day: purse.day }), openNext], toMarket()],
+      : { title: t('day.over', { day: day.day }), rows, home, mood: { moods: day.moods, happy: day.happy }, buttons: [[t('day.next', { day: purse.day }), openNext], toMarket()],
         note: [t('day.delivered', { delivered: day.delivered, orders: day.orders }), day.doctor ? t('day.ill') : '', contractNote(day), ahead].filter(Boolean).join(' ') });
   }
 
@@ -528,14 +579,15 @@
     return drawn && Art.drawRider(g, 'xemay', look);
   }
 
-  // The player at home, sitting, as wide as the canvas and with the feet on its lower edge.
-  function drawSeated(canvas, look) {
-    const { width, height } = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, g = canvas.getContext('2d');
-    const scale = height * dpr / 1.75; // from the shoes to the top of a hat
-    canvas.width = width * dpr; canvas.height = height * dpr;
-    g.translate(canvas.width / 2, canvas.height); g.scale(scale, -scale); g.translate(-0.12, 0.5);
-    return Art.drawRider(g, 'xemay', look);
-  }
+  // The player at home: Art.drawPlayer or Art.drawAsleep on a canvas as sharp as the screen. False, and nothing touched, while it is loading.
+  const atHome = (paint, name) => (canvas, look, what) => {
+    if (!Art.get(name(look, what))) return false;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = canvas.clientWidth * dpr; canvas.height = canvas.clientHeight * dpr;
+    return paint(canvas, look, what);
+  };
+  const drawPlayer = atHome(Art.drawPlayer, ({ who, outfit }, pose) => who + pose + outfit);
+  const drawAsleep = atHome(Art.drawAsleep, ({ who }, bed) => `${who}nam${bed}`);
 
   // ---- market ----
   // One vehicle without load or driver, as wide as the canvas and standing on its lower edge.
@@ -575,7 +627,7 @@
 
   // ---- home ----
   const home = window.Home.create({
-    purse: () => purse, save, status: statusParts, picture: Art.url, drawFigure, drawCar, drawSeated, sleep, leave: leaveHome,
+    purse: () => purse, save, status: statusParts, picture: Art.url, drawFigure, drawCar, drawPlayer, drawAsleep, sleep, leave: leaveHome,
     market() {
       const { at } = home;
       $('room').hidden = true;
@@ -1092,6 +1144,7 @@
   const turn = () => { heldAngle = heldAngle ? 0 : Math.PI / 2; };
   const DRIVE_KEYS = { ArrowRight: 'gas', KeyD: 'gas', ArrowLeft: 'brake', KeyA: 'brake' };
   addEventListener('keydown', (e) => {
+    if (!$('mood').hidden) { if (e.code === 'Escape' && !e.repeat) closeMood(); return; }
     if (!$('company').hidden) { if (e.code === 'Escape' && !e.isComposing) closeCompany(); return; } // the rest is typing
     if (!$('wedding').hidden) { if (e.code === 'Escape') closeWedding(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey || !$('who').hidden) return;

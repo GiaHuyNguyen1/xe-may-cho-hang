@@ -17,8 +17,9 @@
     water: 10, maxWater: 3,
     food: 25,             // a ready meal, eaten at once
     ingredients: 5, eater: 10, maxIngredients: 3, // for one meal cooked at home, and for each one who eats besides the player
-    helmet: 150,          // once, halves every hospital bill
+    helmet: 150,          // once, halves every hospital bill after a crash
     hospital: { slow: 100, fast: 200 }, // after a crash at walking pace and at full speed
+    beaten: 100,          // the hospital after a fight with a receiver, see upset(). A helmet does not help
     repair: 50,           // after a crash, times the tuning factor of the vehicle
     tuning: { engine: 600, shocks: 500, brakes: 350 }, // for the motorbike, others cost more
     wage: 90,             // per worker and day
@@ -44,7 +45,10 @@
   addNames(HOMES, 'place');
   // Buying a home in parts: `down` of the price now, the rest and `extra` of the rest in equal weekly parts.
   const LOAN = { down: 0.3, extra: 0.1, parts: 10 };
-  const HOSPITAL_ENERGY = 0.6; // the most energy the player has on the morning after a crash
+  const HOSPITAL_ENERGY = 0.6; // the most energy the player has on the morning after a crash or a fight
+  // The anger of a receiver, see upset(). annoyed: from here on it shows. limit: here they hit. One step before it they
+  // have warned the player.
+  const ANGER = { annoyed: 8, limit: 16 };
   // price: to buy one. earns: what a worker brings back with it on a normal day, fuel paid.
   // tuning: how much more its upgrades cost than those of the motorbike. fine: for a bulky load, when the police see it.
   const CARS = {
@@ -80,6 +84,17 @@
   // fuel: the share of the fuel a tended vehicle saves the next day. family, parents: energy the next morning on top, also over 100%.
   const EVENING = { nap: 0.2, room: 2, fuel: 0.2, family: 0.1, parents: 0.05 };
   const ACTIVITIES = ['cook', 'care', 'mend', 'time'];
+  // The happiness of the player, from 0 to `most`. Small on purpose: it never stops anybody and never ends the game.
+  // tips, energy: what the happiest player gets on top, as a share of the tip and of the energy in the morning. The unhappiest
+  // one gets as much less, and nothing changes at `start`. day, share: what every day takes, and the part of the happiness
+  // that goes with it: the happier, the more it takes to stay so.
+  const HAPPY = { start: 50, most: 100, tips: 0.1, energy: 0.05, day: 2, share: 0.1, drops: 4 };
+  // What moves it, by cause, each with a text `mood.<cause>`. drop: a good that did not arrive, at most `drops` of them a trip.
+  const MOODS = {
+    bath: 3, meal: 3, time: 4, parents: 3, order: 1, clothes: 2, furniture: 4, home: 20, spouse: 20, baby: 20, dog: 10, cat: 10,
+    drop: -1, late: -1, fine: -3, crash: -10, fight: -10, debt: -3, hungry: -2, sick: -4, dusty: -2,
+  };
+  const BILL_DAYS = 7; // how long the hospital bill of a fight stays in the account book
   // Bought once, moves along to every new home. nap, time: energy on top of EVENING.
   // sleep: energy on top of a night without dinner. water: bottles every morning. Without any of these it is only nice to look at.
   const FURNITURE = {
@@ -121,12 +136,19 @@
   const bare = () => ({ furniture: [], next: null, care: null });
   // What has happened at home today. nap: taken. evening: the activities, in the order they were done.
   // snapped: straps of the player that broke today and are not mended.
-  const atHome = () => ({ nap: false, evening: [], snapped: 0 });
+  // washed: the bath of the day is taken. dust: trips since the morning or the bath. moods: what moved the happiness, by cause.
+  const atHome = () => ({ nap: false, evening: [], snapped: 0, washed: false, dust: 0, moods: {} });
+  // happy: see HAPPY. beaten: the last fight that sent the player to hospital, for the account book: who, on which day, what it cost.
+  const cheer = () => ({ happy: HAPPY.start, beaten: null });
+
+  // How angry each receiver is, from 0 to one step before the limit. sorry: who has hit the player and regrets it, until
+  // their next order is done.
+  const peace = () => ({ anger: Object.fromEntries(Object.keys(RECEIVERS).map((id) => [id, 0])), sorry: [] });
 
   // rider: the character, null until the player has chosen one. ingredients: meals that can be cooked at home.
   // company: null, or its name and the orders delivered for the contract of the week up to this morning, null before the first contract.
   function newPurse(random = Math.random) {
-    return morning({ rider: null, day: 1, money: PRICES.startMoney, energy: 1, water: 1, straps: 0, ingredients: 0, helmet: false, workers: 0, car: 'xemay', cars: { xemay: newCar('xemay') }, home: rentedRoom(), company: null, family: single(), ...bare(), ...wardrobe() }, random);
+    return morning({ rider: null, day: 1, money: PRICES.startMoney, energy: 1, water: 1, straps: 0, ingredients: 0, helmet: false, workers: 0, car: 'xemay', cars: { xemay: newCar('xemay') }, home: rentedRoom(), company: null, family: single(), ...bare(), ...wardrobe(), ...peace(), ...cheer() }, random);
   }
 
   // ---- the orders of a day ----
@@ -191,7 +213,7 @@
   const debtDay = (p) => bills(p).due + PRICES.billDays * Math.max(0, PRICES.debtBills - debtAge(p));
 
   // Starts a day. today: for the summary in the evening. debt: see debtAge(), one more on the morning after the bills.
-  // crash: what the crash of the day cost (crashBill) and the order it happened on, null without one.
+  // crash: what sent the player to hospital today and the order it happened on, null without it: a crash (crashBill) or a fight (upset).
   // cooked: the meal of this evening is eaten.
   function morning(p, random = Math.random) {
     const debt = p.money < 0 ? debtAge(p) + ((p.day - 1) % PRICES.billDays ? 0 : 1) : 0;
@@ -216,6 +238,68 @@
     const { slow, fast } = PRICES.hospital, share = Math.min(1, speed / VEHICLES[p.car].maxSpeed);
     const hospital = Math.round((slow + (fast - slow) * share) / 10) * 10; // no odd thousands on the bill
     return { speed, back, helmet: p.helmet, hospital: p.helmet ? hospital / 2 : hospital, repair: PRICES.repair * CARS[p.car].tuning };
+  }
+
+  // ---- happiness ----
+  // Moves the happiness for one of MOODS and writes it down for the summary of the day. → by how much, 0 at the end of the scale.
+  function feel(p, cause, by = MOODS[cause]) {
+    const now = Math.max(0, Math.min(HAPPY.most, p.happy + by)), moved = now - p.happy;
+    p.happy = now;
+    if (moved) p.today.moods[cause] = (p.today.moods[cause] || 0) + moved;
+    return moved;
+  }
+  // -1 for the unhappiest player, 0 at the start, 1 for the happiest.
+  const spirits = (p) => (p.happy - HAPPY.start) / (p.happy < HAPPY.start ? HAPPY.start : HAPPY.most - HAPPY.start);
+  // What it does to the tips, as a factor, and to the energy in the morning.
+  const tipFactor = (p) => 1 + HAPPY.tips * spirits(p);
+  const cheerEnergy = (p) => HAPPY.energy * spirits(p);
+  // What a day takes, whatever happens.
+  const dayTakes = (p) => HAPPY.day + Math.round(p.happy * HAPPY.share);
+  // Goods that did not arrive on a trip. Stopped halfway: only what fell off.
+  const droppedOn = (trip) => (trip.over ? trip.loaded - trip.delivered : Object.values(trip.used).reduce((sum, n) => sum + n, 0));
+  // How a trip feels. A trip that ends in hospital is only that, not the goods on top.
+  function feelTrip(p, trip, crash) {
+    if (trip.fine) feel(p, 'fine');
+    if (crash) { feel(p, crash.by ? 'fight' : 'crash'); return; }
+    const dropped = droppedOn(trip);
+    if (dropped) feel(p, 'drop', MOODS.drop * Math.min(HAPPY.drops, dropped));
+    if (trip.late) feel(p, 'late');
+    if (trip.over && trip.mood === 'vui') feel(p, 'order');
+  }
+
+  // ---- the bath ----
+  // Once a day, free, and none of the ACTIVITIES of the evening. Also between two orders: the next trip makes dusty again.
+  const canBathe = (p) => !p.today.washed && !p.today.crash;
+  function bathe(p) {
+    if (!canBathe(p)) return false;
+    p.today.washed = true;
+    p.today.dust = 0;
+    feel(p, 'bath');
+    return true;
+  }
+  // The hospital bill of the last fight, while it is still in the account book, or null.
+  const fightBill = (p) => (p.beaten && p.day - p.beaten.day <= BILL_DAYS ? p.beaten : null);
+
+  // ---- the anger of the receivers ----
+  const warns = (p, who) => p.anger[who] === ANGER.limit - 1;
+  // 'calm', 'annoyed' or 'furious'. Furious is the warning: the next trip that drops anything ends in a fight.
+  const temper = (p, who) => (warns(p, who) ? 'furious' : p.anger[who] >= ANGER.annoyed ? 'annoyed' : 'calm');
+  // What a trip does to its receiver: every dropped good makes them angrier, a trip that is complete and on time calms them down.
+  // One trip never takes them past the warning, however much it drops: nobody is hit without having been warned.
+  // → the fight that sends the player to hospital, in the shape of a crash (crashBill) with `by`, or null.
+  // There is none on a trip that tipped over, that player is on the way to hospital already, or that stopped halfway.
+  function upset(p, trip) {
+    const { who } = p.orders[trip.order], warned = warns(p, who);
+    const dropped = droppedOn(trip);
+    if (trip.over) p.sorry = p.sorry.filter((id) => id !== who);
+    if (warned && dropped && trip.over && !trip.crash) {
+      p.anger[who] = 0;
+      p.sorry.push(who);
+      return { by: who, speed: 0, back: false, helmet: false, hospital: PRICES.beaten, repair: 0 };
+    }
+    if (dropped) p.anger[who] = Math.min(ANGER.limit - 1, p.anger[who] + dropped);
+    else if (trip.over && trip.mood === 'vui') p.anger[who] = Math.max(0, p.anger[who] - 1);
+    return null;
   }
 
   const checkChance = (over) => CHECK.most * Math.min(1, over / CHECK.full);
@@ -247,12 +331,12 @@
     // The straps of the customer snap first, the bought ones after.
     const snapped = Math.max(0, sim.snapped - sim.level.straps);
     p.straps = sim.kit.straps - snapped;
-    const over = sim.over(), { flipped, total, dropFee, delivered, loaded } = sim.result();
+    const over = sim.over(), { flipped, total, dropFee, delivered, loaded, onTime } = sim.result();
     // Stopped halfway: only what fell off is paid for. pay is about the goods, a crash and a fine are extra.
     const fine = fineOf(p, sim), late = fine && !sim.check.fined ? S.TUNE.checkTime : 0;
     // Everything on a trip that is over is gone from the depot. Stopped halfway, the player brings back what is still on.
     const used = count((sim.cargo || []).filter((i) => i.body && (over || i.fallen)).map((i) => i.type));
-    p.trip = { order, over, used, clock: sim.time + late, pay: over ? total : -dropFee, fine, snapped, delivered, loaded, mood: R.mood(sim.result()),
+    p.trip = { order, over, used, clock: sim.time + late, pay: over ? total : -dropFee, fine, snapped, delivered, loaded, mood: R.mood(sim.result()), late: over && !flipped && !onTime,
       crash: flipped ? crashBill(p, sim.crashSpeed, sim.rearedUp()) : null };
   }
 
@@ -268,10 +352,14 @@
     order.fine += trip.fine;
     p.today.trips += trip.pay;
     p.today.snapped += trip.snapped;
-    if (trip.crash) {
-      p.money -= trip.crash.hospital + trip.crash.repair;
-      p.today.crash = { ...trip.crash, order: trip.order };
+    const crash = upset(p, trip) || trip.crash;
+    if (crash) {
+      p.money -= crash.hospital + crash.repair;
+      p.today.crash = { ...crash, order: trip.order };
+      if (crash.by) p.beaten = { who: crash.by, day: p.day, cost: crash.hospital };
     }
+    p.today.dust++;
+    feelTrip(p, trip, crash);
     if (p.money >= 0) p.today.debt = 0;
     order.clock = trip.clock;
     if (trip.over) order.done = { pay: trip.pay, delivered: trip.delivered, loaded: trip.loaded, mood: trip.mood };
@@ -314,7 +402,9 @@
     return numbers.every(Number.isFinite) && !!p.cars[p.car]
       && Object.entries(p.cars).every(([id, c]) => CARS[id] && c && c.count >= 1 && Number.isFinite(c.fuel));
   }
-  const isCrash = (c) => c === null || (!!c && [c.speed, c.hospital, c.repair].every(Number.isFinite));
+  const isCrash = (c) => c === null || (!!c && [c.speed, c.hospital, c.repair].every(Number.isFinite) && (c.by === undefined || !!RECEIVERS[c.by]));
+  const isPeace = ({ anger, sorry }) => !!anger && Object.keys(anger).length === Object.keys(RECEIVERS).length
+    && Object.keys(RECEIVERS).every((id) => isCount(anger[id]) && anger[id] < ANGER.limit) && areOf(sorry, Object.keys(RECEIVERS));
   const isHome = (h) => !!h && !!HOMES[h.id] && Number.isInteger(h.left) && h.left >= 0 && h.left <= (HOMES[h.id].price ? LOAN.parts : 0);
   const isDressed = (p) => Array.isArray(p.clothes) && p.clothes.every((id) => KINDS.some((kind) => CLOTHES[kind][id]))
     && !!p.worn && KINDS.every((kind) => p.worn[kind] === START[kind] || (p.clothes.includes(p.worn[kind]) && CLOTHES[kind][p.worn[kind]] > 0));
@@ -330,12 +420,15 @@
   const isHomely = ({ furniture, next, care, today }) => areOf(furniture, Object.keys(FURNITURE)) && (next === null || isOrders(next))
     && (care === null || (!!care && !!CARS[care.car] && isCount(care.day)))
     && typeof today.nap === 'boolean' && isCount(today.snapped) && areOf(today.evening, ACTIVITIES) && today.evening.length <= EVENING.room;
+  const isCheer = ({ happy, beaten, day, today }) => isCount(happy) && happy <= HAPPY.most && typeof today.washed === 'boolean' && isCount(today.dust)
+    && !!today.moods && !Array.isArray(today.moods) && Object.entries(today.moods).every(([id, by]) => (id in MOODS || id === 'day') && Number.isInteger(by))
+    && (beaten === null || (!!beaten && !!RECEIVERS[beaten.who] && isCount(beaten.day) && beaten.day <= day && Number.isFinite(beaten.cost)));
   const isStock = (s) => !!s && typeof s === 'object' && !Array.isArray(s) && Object.entries(s).every(([type, n]) => S.ITEMS[type] && Number.isInteger(n) && n >= 0);
   // Tells a purse the game can run on from a missing or damaged one.
   function isPurse(p) {
     return isWallet(p) && (p.rider === null || RIDERS.includes(p.rider)) && isDressed(p) && typeof p.helmet === 'boolean' && isHome(p.home) && isCompany(p.company) && isFamily(p)
       && isStock(p.stock) && Number.isInteger(p.ingredients) && p.ingredients >= 0 && isOrders(p.orders)
-      && !!p.today && Number.isFinite(p.today.trips) && Number.isFinite(p.today.market) && typeof p.today.cooked === 'boolean' && isHomely(p)
+      && !!p.today && Number.isFinite(p.today.trips) && Number.isFinite(p.today.market) && typeof p.today.cooked === 'boolean' && isHomely(p) && isPeace(p) && isCheer(p)
       && isCrash(p.today.crash) && (!p.today.crash || !!(p.orders[p.today.crash.order] || {}).done)
       && (p.trip === null || (!!p.trip && !!p.orders[p.trip.order] && Number.isFinite(p.trip.pay) && Number.isFinite(p.trip.clock) && Number.isFinite(p.trip.fine) && isCount(p.trip.snapped) && isStock(p.trip.used) && isCrash(p.trip.crash)));
   }
@@ -343,7 +436,7 @@
   // What the current vehicle and rider take on a trip (see KIT in sim.js), for one of the orders.
   function kit(p, order) {
     const { fuel, engine, shocks, brakes } = p.cars[p.car];
-    return { vehicle: p.car, stock: p.stock, fuel, engine, shocks, brakes, straps: p.straps, energy: p.energy, water: p.water,
+    return { vehicle: p.car, stock: p.stock, fuel, engine, shocks, brakes, straps: p.straps, energy: p.energy, water: p.water, tips: tipFactor(p),
       burn: p.care && p.care.car === p.car && p.care.day === p.day ? 1 - EVENING.fuel : 1,
       ...(order && { rate: order.rate, clock: order.clock }) };
   }
@@ -409,6 +502,7 @@
     if (id === 'spouse') p.family.spouse = who;
     else if (id === 'baby') p.family.born = p.day;
     else p.family[id] = true;
+    feel(p, id);
     return true;
   }
 
@@ -460,10 +554,11 @@
   function spend(p, id) {
     if (!ACTIVITIES.includes(id) || whyNot(p, id)) return false;
     p.today.evening.push(id);
-    if (id === 'cook') { p.ingredients--; p.today.cooked = true; }
+    if (id === 'cook') { p.ingredients--; p.today.cooked = true; feel(p, 'meal'); }
+    if (id === 'time') feel(p, hasKin(p) ? 'time' : 'parents');
     if (id === 'care') p.care = { car: p.car, day: p.day + 1 };
     if (id === 'mend') { p.straps++; p.today.snapped--; }
-    return true; // time: see wakeUp()
+    return true; // the energy of `time`: see wakeUp()
   }
   const activitiesLeft = (p) => EVENING.room - p.today.evening.length;
   // One cooked meal an evening. After a crash the player sleeps in hospital, not at home. Married, the spouse cooks: see dinner().
@@ -478,6 +573,7 @@
     p.money -= FURNITURE[id].price;
     p.today.market += FURNITURE[id].price;
     p.furniture.push(id);
+    feel(p, 'furniture');
     return true;
   }
 
@@ -508,10 +604,12 @@
   }
   // The energy a night without dinner gives back up to.
   const sleepEnergy = (p) => Math.min(1, HOMES[p.home.id].sleep + (p.family.cat ? FAMILY.cat.sleep : 0) + comfort(p, 'sleep'));
-  // The energy on the next morning. A night never takes any, only the hospital does. Time with the family comes on top of
-  // that, over 100% too, but it does not add up from day to day.
+  // The energy on the next morning. A night never takes any, only the hospital does. Time with the family and happiness come
+  // on top of that, over 100% too, but they do not add up from day to day. An unhappy player rests a little worse.
+  // It counts how happy the player goes to bed, before the night moves it: so home can show the number.
   function wakeUp(p, cooked = p.today.cooked || !!dinner(p)) {
-    const slept = Math.max(p.energy, cooked ? 1 : sleepEnergy(p)), extra = p.today.evening.includes('time') ? timeEnergy(p) : 0;
+    const happy = cheerEnergy(p), slept = Math.max(p.energy, (cooked ? 1 : sleepEnergy(p)) + Math.min(0, happy));
+    const extra = (p.today.evening.includes('time') ? timeEnergy(p) : 0) + Math.max(0, happy);
     const rested = Math.max(slept, Math.min(slept, 1) + extra);
     return p.today.crash ? Math.min(rested, HOSPITAL_ENERGY) : rested;
   }
@@ -562,7 +660,7 @@
       const own = p.clothes.includes(id);
       return { id, kind, own, on: p.worn[kind] === id, group: t('group.clothes'), name: t(`clothes.${id}`), price: CLOTHES[kind][id],
         stop: own ? t('clothes.own') : kind === 'hat' && !p.helmet && t('clothes.helmet'),
-        give: () => { p.clothes.push(id); p.worn[kind] = id; } };
+        give: () => { p.clothes.push(id); p.worn[kind] = id; feel(p, 'clothes'); } };
     }));
   }
   // Puts on something bought, or takes it off again: then what everybody starts with is on. Free, as often as you like.
@@ -584,10 +682,10 @@
     for (const id of ids.slice(ids.indexOf(now) + 1)) {
       const stop = left > 0 && t('homes.loan.stop'), { name, price } = HOMES[id];
       const leave = HOMES[now].price ? ' ' + t('homes.leave', { home: HOMES[now].name.toLowerCase() }) : '';
-      list.push({ id: 'buy-' + id, group, name, price, stop, note: about(id) + leave, give: () => { p.home = homeOf(id); } });
+      list.push({ id: 'buy-' + id, group, name, price, stop, note: about(id) + leave, give: () => { p.home = homeOf(id); feel(p, 'home'); } });
       list.push({ id: 'loan-' + id, group, name: t('homes.loan', { home: name }), price: downPayment(id), stop,
         note: t('homes.loan.note', { down: percent(LOAN.down), n: LOAN.parts, money: money(weeklyPart(id)) }),
-        give: () => { p.home = homeOf(id, LOAN.parts); } });
+        give: () => { p.home = homeOf(id, LOAN.parts); feel(p, 'home'); } });
     }
     return list;
   }
@@ -612,7 +710,7 @@
   // The best pay of a road at the full price list (rate 1), never below zero even when the trip cost money.
   const bestPay = (best, pay) => Math.max(0, best, pay);
 
-  // The player goes home to sleep: dinner, the income of the spouse, workers, then the contract and the bills when the week is over, the doctor, then the next morning.
+  // The player goes home to sleep: dinner, the income of the spouse, workers, then the contract and the bills when the week is over, the doctor, how the day felt, then the next morning.
   // Money below zero is debt. It may last over `debtBills` evenings with bills. Still in debt on the next ones, before they
   // are paid: the game is lost. A wallet back at zero ends the debt, a later one starts from the beginning.
   function endDay(p, random = Math.random) {
@@ -648,13 +746,20 @@
     const doctor = doctorBill(p, random); // after `lost`: a child that falls ill never loses the game this evening
     p.money -= doctor;
     p.energy = wakeUp(p, today.cooked); // the income came after dinner time
+    // What the evening does to the happiness. In hospital there is dinner and a bath.
+    if (meal) feel(p, 'meal');
+    if (!today.crash && !today.cooked) feel(p, 'hungry');
+    if (!today.crash && today.dust) feel(p, 'dusty');
+    if (doctor) feel(p, 'sick');
+    if (p.money < 0) feel(p, 'debt');
+    feel(p, 'day', -dayTakes(p));
     p.water = Math.max(p.water, Math.min(PRICES.maxWater, p.water + comfort(p, 'water'))); // cold from the fridge
     p.day++;
     morning(p, random);
     return { day, delivered, orders: orders.length, trips: today.trips, market: today.market, crash: today.crash,
-      fines: orders.reduce((sum, o) => sum + o.fine, 0), meal, spouse, crew, doctor, contract: deal && { ...deal, bonus }, paid, lost, money: p.money };
+      fines: orders.reduce((sum, o) => sum + o.fine, 0), meal, spouse, crew, doctor, contract: deal && { ...deal, bonus }, paid, lost, money: p.money, moods: today.moods, happy: p.happy };
   }
 
-  return { PRICES, CARS, COMPANY, FAMILY, SCHOOL, DOCTOR, BREAKS, single, has, schoolDay, atSchool, familyNeeds, canJoin, join, dinner, sleepEnergy, RIDERS, CLOTHES, wardrobe, wear, ORDERS, STOCK, makeStock, stockLeft, offer, soldOut, HOMES, LOAN, HOSPITAL_ENERGY, downPayment, weeklyPart, rentedRoom, newPurse, morning, isWallet, isPurse, canTake, nextOrder, orderValue, crashBill, trackTrip, closeTrip,
+  return { HAPPY, MOODS, cheer, feel, tipFactor, cheerEnergy, dayTakes, canBathe, bathe, fightBill, ANGER, peace, temper, PRICES, CARS, COMPANY, FAMILY, SCHOOL, DOCTOR, BREAKS, single, has, schoolDay, atSchool, familyNeeds, canJoin, join, dinner, sleepEnergy, RIDERS, CLOTHES, wardrobe, wear, ORDERS, STOCK, makeStock, stockLeft, offer, soldOut, HOMES, LOAN, HOSPITAL_ENERGY, downPayment, weeklyPart, rentedRoom, newPurse, morning, isWallet, isPurse, canTake, nextOrder, orderValue, crashBill, trackTrip, closeTrip,
     cleanName, nameFits, companyNeeds, canOpen, openCompany, contract, maxWorkers, wage, canHire, debtDay, kit, look, goods, buy, hire, fire, ride, fits, idleCars, bills, bestPay, eaters, mealPrice, canCook, cook, wakeUp, endDay, EVENING, ACTIVITIES, FURNITURE, bare, atHome, tomorrow, whyNot, spend, activitiesLeft, owns, furnish, napEnergy, nap, hasKin, timeEnergy, CHECK, checkChance, RESCUE, rescues, rescue, setOff };
 });
