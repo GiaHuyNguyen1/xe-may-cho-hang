@@ -227,6 +227,17 @@
   const canTake = (p, i) => !p.today.crash && !!p.orders[i] && !p.orders[i].done && fits(LEVELS[p.orders[i].road], p.car) && !soldOut(p, p.orders[i]);
   // The first order the current vehicle can still take, or -1.
   const nextOrder = (p) => p.orders.findIndex((_, i) => canTake(p, i));
+  // The part of the day follows from what is done, not from a clock: the first order is in the morning, the last one in the
+  // afternoon, all between at noon. None left, or the day is lost: evening. It costs nothing and changes no number.
+  // An order counts as open for as long as any vehicle can take it. Orders only close during a day, so it never runs back,
+  // and a trip changes nothing here before it is closed, so it keeps its part.
+  const PARTS = ['morning', 'noon', 'afternoon', 'evening'];
+  function dayPart(p) {
+    const open = p.orders.filter((o) => !o.done && !soldOut(p, o)).length;
+    if (p.today.crash || !open) return 'evening';
+    if (open === p.orders.length) return 'morning';
+    return open === 1 ? 'afternoon' : 'noon';
+  }
   // The most an order can bring, tips aside: all goods that are offered to the current vehicle.
   function orderValue(p, order) {
     return Object.entries(offer(p, order)).reduce((sum, [type, n]) => sum + n * Math.round(S.ITEMS[type].price * order.rate), 0);
@@ -760,6 +771,6 @@
       fines: orders.reduce((sum, o) => sum + o.fine, 0), meal, spouse, crew, doctor, contract: deal && { ...deal, bonus }, paid, lost, money: p.money, moods: today.moods, happy: p.happy };
   }
 
-  return { HAPPY, MOODS, cheer, feel, tipFactor, cheerEnergy, dayTakes, canBathe, bathe, fightBill, ANGER, peace, temper, PRICES, CARS, COMPANY, FAMILY, SCHOOL, DOCTOR, BREAKS, single, has, schoolDay, atSchool, familyNeeds, canJoin, join, dinner, sleepEnergy, RIDERS, CLOTHES, wardrobe, wear, ORDERS, STOCK, makeStock, stockLeft, offer, soldOut, HOMES, LOAN, HOSPITAL_ENERGY, downPayment, weeklyPart, rentedRoom, newPurse, morning, isWallet, isPurse, canTake, nextOrder, orderValue, crashBill, trackTrip, closeTrip,
+  return { HAPPY, MOODS, cheer, feel, tipFactor, cheerEnergy, dayTakes, canBathe, bathe, fightBill, ANGER, peace, temper, PRICES, CARS, COMPANY, FAMILY, SCHOOL, DOCTOR, BREAKS, single, has, schoolDay, atSchool, familyNeeds, canJoin, join, dinner, sleepEnergy, RIDERS, CLOTHES, wardrobe, wear, ORDERS, STOCK, makeStock, stockLeft, offer, soldOut, PARTS, dayPart, HOMES, LOAN, HOSPITAL_ENERGY, downPayment, weeklyPart, rentedRoom, newPurse, morning, isWallet, isPurse, canTake, nextOrder, orderValue, crashBill, trackTrip, closeTrip,
     cleanName, nameFits, companyNeeds, canOpen, openCompany, contract, maxWorkers, wage, canHire, debtDay, kit, look, goods, buy, hire, fire, ride, fits, idleCars, bills, bestPay, eaters, mealPrice, canCook, cook, wakeUp, endDay, EVENING, ACTIVITIES, FURNITURE, bare, atHome, tomorrow, whyNot, spend, activitiesLeft, owns, furnish, napEnergy, nap, hasKin, timeEnergy, CHECK, checkChance, RESCUE, rescues, rescue, setOff };
 });

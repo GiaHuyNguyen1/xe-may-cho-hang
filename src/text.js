@@ -65,6 +65,11 @@
 
     // ---- loading ----
     'status.day': ['Ngày {day}', 'Day {day}'],
+    'part.morning': ['Sáng', 'Morning'],
+    'part.noon': ['Trưa', 'Noon'],
+    'part.afternoon': ['Chiều', 'Afternoon'],
+    'part.evening': ['Tối', 'Evening'],
+    'part.label': ['Buổi trong ngày: {part}', 'Part of the day: {part}'],
     'status.wallet': ['Ví {money}', 'Wallet {money}'],
     'status.fuel': ['{car}: xăng {fuel}/{tank} lít', '{car}: fuel {fuel}/{tank} L'],
     'status.energy': ['Sức {energy}', 'Energy {energy}'],

@@ -41,15 +41,34 @@
     for (const shoes of Object.keys(Shop.CLOTHES.shoes)) BOX[car + shoes] = [...from, 0.5, 0.4];
   }
 
-  // One per road, in the order of LEVELS. haze: light between the street and the road.
+  // One per road, in the order of LEVELS. tint: what the road adds to the sky and the light of the part of the day.
   // verge: the strip at the feet of the street, from far to near.
   const PAVING = ['#8f7f6d', '#b3a28c', '#8a7c6c', '#5d524a'];
   const LOOKS = [
-    { street: 'pho', sky: ['#9cc3dd', '#ffdcae'], haze: 'rgba(255,206,150,.16)', verge: PAVING, tiles: true },
-    { street: 'hem', sky: ['#a9c4cf', '#ffe3bd'], haze: 'rgba(255,214,170,.14)', verge: PAVING, tiles: true },
-    { street: 'pho', sky: ['#6d7fb0', '#ff9f62'], haze: 'rgba(255,120,50,.26)', verge: PAVING, tiles: true },
-    { street: 'dong', sky: ['#7fb4dc', '#fbe6c2'], haze: 'rgba(255,226,170,.12)', verge: ['#7f9a45', '#6d8a3a', '#5c6f33', '#4a4a33'] },
+    { street: 'pho', tint: '#ffce96', verge: PAVING, tiles: true },
+    { street: 'hem', tint: '#ffe0b4', verge: PAVING, tiles: true },
+    { street: 'pho', tint: '#ff9a5a', verge: PAVING, tiles: true },
+    { street: 'dong', tint: '#cfe6b0', verge: ['#7f9a45', '#6d8a3a', '#5c6f33', '#4a4a33'] },
   ];
+
+  // The light of each part of the day. sky: from the top down to the street. haze: the colour of the light on the street behind the
+  // road and how much of it. ground, edge: the same on the road itself and at the edges of the screen, which stay weak: the vehicle,
+  // the goods, the signs and the holes are never dimmed.
+  const LIGHT = {
+    morning: { sky: ['#a9cfe6', '#ffe6cf'], haze: ['#ffe9d6', 0.24], ground: ['#ffd9b8', 0.07], edge: ['#5a3a3c', 0.3] },
+    noon: { sky: ['#5fb0ea', '#dff2fb'], haze: ['#fffbe6', 0.08], ground: ['#fff6d8', 0.1], edge: ['#281414', 0.24] },
+    afternoon: { sky: ['#7d86b8', '#ff9d5c'], haze: ['#ff7f35', 0.3], ground: ['#ff8a3c', 0.13], edge: ['#4a1c14', 0.45] },
+    evening: { sky: ['#10163a', '#3d3f74'], haze: ['#141a42', 0.62], ground: ['#141a42', 0.36], edge: ['#0a0c24', 0.6] },
+  };
+  const OWN = 0.15; // how much of the tint of the road is in its sky and light: the part of the day decides
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const mix = (a, b, by) => rgb(a).map((c, i) => Math.round(c + (rgb(b)[i] - c) * by));
+  // What a road looks like in a part of the day (Shop.PARTS), as colours for a canvas.
+  function look(road, part) {
+    const { tint, ...rest } = LOOKS[road % LOOKS.length], { sky, haze, ground, edge } = LIGHT[part], own = part === 'evening' ? OWN / 2 : OWN;
+    const veil = ([color, much], by = 0) => `rgba(${mix(color, tint, by)},${much})`;
+    return { ...rest, sky: sky.map((c) => `rgb(${mix(c, tint, own)})`), haze: veil(haze, own), ground: veil(ground), edge: [veil([edge[0], 0]), veil(edge)] };
+  }
 
   const images = {};
   const url = (name) => `src/art/${name}.webp`;
@@ -108,5 +127,5 @@
   // What the first road did not ask for, and the homes: those stand on a panel, not in the world, so they have no box.
   addEventListener('load', () => [...Object.keys(BOX), ...Object.keys(Shop.HOMES)].forEach(get));
 
-  window.Art = { BOX, LOOKS, url, get, draw, drawRider, drawPlayer, drawAsleep };
+  window.Art = { BOX, look, url, get, draw, drawRider, drawPlayer, drawAsleep };
 })();

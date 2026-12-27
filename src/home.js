@@ -352,7 +352,10 @@
       drawings = [];
       $('h-title').textContent = t(`place.${p.home.id}`);
       room.style.backgroundImage = `url(${host.picture(ROOMS[p.home.id])})`;
-      room.classList.toggle('day', openOrders(p) > 0);
+      const part = asleep ? 'evening' : Shop.dayPart(p); // who goes to bed makes it evening
+      $('room').dataset.part = part;
+      room.dataset.home = p.home.id;
+      $('h-time').replaceChildren(Market.dayLine(part, { from: asleep ? Shop.dayPart(p) : part }));
       const list = things(p, inside, !!bathing).sort((a, b) => a.x - b.x);
       room.replaceChildren(el('i', 'sky'), ...list.map((e) => {
         const b = el(e.panel ? 'button' : 'div', 'thing');
@@ -382,7 +385,7 @@
         return put(b, e);
       }));
       if (!spot(p, inside).stool || asleep) room.append(put(el('div', 'thing', img('ghenhua')), { x: STOOL[0], y: STOOL[1], w: 0.54, h: 0.6 }));
-      room.append(player);
+      room.append(player, el('i', 'light'), el('i', 'lamp'));
       player.classList.remove('walks');
       drawPlayer(p);
 

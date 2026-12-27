@@ -40,6 +40,25 @@
   #top #map { pointer-events: none; margin: 0 0 0 auto; width: 280px; background: #fff8ea; border: 2px solid #2b2320;
     border-radius: 10px; padding: 4px 8px; align-self: flex-start; }
   #map canvas { position: static; width: 100%; height: 46px; }
+  #map { position: relative; }
+  #time { position: absolute; left: 6px; top: 3px; } /* above the line of the road, where the map is empty */
+  /* The parts of the day: a stop for each, a sun or a moon on the one it is. */
+  .when { display: flex; align-items: center; gap: 5px; font-size: 12px; line-height: 1; }
+  .track { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); width: 68px; height: 14px; --sun: 13px; }
+  .track::before { content: ""; position: absolute; left: 12.5%; right: 12.5%; top: 6px; height: 2px; background: #b9a994; }
+  .track > span { position: relative; padding-top: 26px; text-align: center; }
+  .track > span::before { content: ""; position: absolute; left: calc(50% - 3px); top: 4px; width: 6px; height: 6px; border-radius: 50%; background: #b9a994; }
+  .track > .past::before { background: #2b2320; }
+  .marker { position: absolute; top: calc(7px - var(--sun) / 2); width: var(--sun); height: var(--sun); margin-left: calc(var(--sun) / -2); border-radius: 50%; border: 1.5px solid #2b2320; background: #ffc94d; }
+  [data-part=morning] .marker { background: linear-gradient(#ffc94d 58%, #2b2320 58% 66%, #fff8ea 66%); }
+  [data-part=noon] .marker { background: #ffe14a; }
+  [data-part=afternoon] .marker { background: linear-gradient(#ff9a3d, #e4572e); }
+  [data-part=evening] .marker { background: radial-gradient(circle at 68% 34%, #232a5c 42%, #ffe9b0 46%); }
+  .named { display: block; font-size: 13px; }
+  .named .track { width: 100%; max-width: 320px; height: 42px; --sun: 24px; margin: 4px 0 6px; }
+  .named .track::before { top: 11px; } .named .track > span::before { top: 8px; width: 8px; height: 8px; left: calc(50% - 4px); }
+  .named .marker { top: 0; }
+  .named .track > span { padding-top: 28px; } .named .now { font-weight: 700; }
   #map figcaption { display: flex; gap: 0 12px; flex-wrap: wrap; font-size: 13px; }
   #tray { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px; background: #fff8ea;
     border-top: 2px solid #2b2320; }
@@ -108,9 +127,16 @@
   .flies > * { width: 100%; height: 100%; object-fit: contain; }
   #m-said, #h-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* --u is one metre at the stalls, --g the height of the ground in front of them. */
-  #m-street { flex: 1; min-height: 0; position: relative; overflow: hidden; container-type: size; background: linear-gradient(#8ecbea, #fdeccb 60%); }
+  #m-street { flex: 1; min-height: 0; position: relative; overflow: hidden; container-type: size; background: linear-gradient(var(--top), var(--low) 60%); }
   #m-street > * { --u: min(20cqw, 14.5cqh); --g: 29cqh; }
   #m-back { position: absolute; inset: auto 0 calc(var(--g) - 2px); height: calc(5.6 * var(--u)); background: url(src/art/pho.webp) calc(var(--x, 0px) * .45) 100% / auto 100% repeat-x; opacity: .62; }
+  /* The market in the light of the day: the sky, the street behind it and a veil over the stalls. In the evening its lanterns are lit. */
+  #market { --top: #a9cfe6; --low: #ffe6cf; --veil: rgba(255,214,184,.16); }
+  #market[data-part=noon] { --top: #5fb0ea; --low: #dff2fb; --veil: transparent; }
+  #market[data-part=afternoon] { --top: #8d86b8; --low: #ff9d5c; --veil: rgba(255,127,53,.2); }
+  #market[data-part=evening] { --top: #10163a; --low: #3d3f74; --veil: rgba(20,26,66,.4); }
+  #m-street::after { content: ""; position: absolute; inset: 0; background: var(--veil); pointer-events: none; }
+  #m-strip .bubble, #market[data-part=evening] #m-strip ul::after { z-index: 1; } /* above the veil: what the seller says, and the lanterns when they are lit */
   #m-strip { position: absolute; inset: 0; overflow: auto hidden; scrollbar-width: none; cursor: grab; }
   #m-strip:active { cursor: grabbing; }
   #m-strip ul { position: relative; display: flex; width: max-content; height: 100%; margin: 0; padding: 0 calc(50cqw - 2.8 * var(--u)); list-style: none; }
@@ -137,7 +163,7 @@
   #m-player.goes { animation: rides .18s infinite alternate; }
   @keyframes rides { to { translate: 0 -2px; } }
   #m-counter { position: relative; flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 5fr) minmax(0, 6fr); background: #c98d4f; }
-  #m-scene { grid-area: 1 / 1 / 3 / 2; position: relative; overflow: hidden; container-type: size; border-right: 3px solid #2b2320; background: linear-gradient(rgba(253,236,203,.55), rgba(253,236,203,.55)), url(src/art/pho.webp) 50% 60% / auto 130%; }
+  #m-scene { grid-area: 1 / 1 / 3 / 2; position: relative; overflow: hidden; container-type: size; border-right: 3px solid #2b2320; background: linear-gradient(var(--veil), var(--veil)), linear-gradient(rgba(253,236,203,.4), rgba(253,236,203,.4)), url(src/art/pho.webp) 50% 60% / auto 130%; }
   #m-scene::before { content: ""; position: absolute; inset: auto 0 0; height: 16%; background: #cdbda3; }
   .view { --u: min(19cqw, 24cqh); position: absolute; left: calc(50cqw - 2.65 * var(--u)); bottom: 7cqh; width: calc(5.3 * var(--u)); height: calc(3.75 * var(--u)); }
   .view .keeper { height: calc(2.75 * var(--u)); bottom: calc(-.3 * var(--u)); right: 0; }
@@ -192,7 +218,24 @@
   .player.walks > canvas { animation: walks .28s ease-in-out infinite alternate; transform-origin: 50% 100%; }
   @keyframes walks { from { transform: rotate(-1.2deg); } to { transform: translateY(-2.5%) rotate(1.2deg); } }
   .player.turned { scale: -1 1; }
-  .day .sky { position: absolute; left: calc(5.7 * var(--u)); bottom: calc(2.0 * var(--u)); width: calc(1.03 * var(--u)); height: calc(1.02 * var(--u)); background: linear-gradient(#8cc4ec, #fdebc4); mix-blend-mode: lighten; }
+  /* The window shows the sky of the part of the day over the dusk of the picture, and its light, or that of the lamp, is on everything in the room. */
+  .sky { position: absolute; left: calc(5.7 * var(--u)); bottom: calc(2.0 * var(--u)); width: calc(1.03 * var(--u)); height: calc(1.02 * var(--u)); background: linear-gradient(#a9cfe6, #ffe6cf); mix-blend-mode: lighten; }
+  [data-part=noon] .sky { background: linear-gradient(#5fb0ea, #dff2fb); }
+  [data-part=afternoon] .sky { background: linear-gradient(#8d86b8, #ff9d5c); }
+  [data-part=evening] .sky { background: linear-gradient(#1a2050, #4a4a86); mix-blend-mode: multiply; }
+  .light, .lamp { position: absolute; inset: 0; z-index: 60; pointer-events: none; }
+  .light { background: radial-gradient(circle at calc(6.2 * var(--u)) calc(1.2 * var(--u)), transparent, #ffe9d2 calc(6 * var(--u))); mix-blend-mode: multiply; }
+  [data-part=noon] .light { background: none; }
+  [data-part=afternoon] .light { background: radial-gradient(circle at calc(6.2 * var(--u)) calc(1.2 * var(--u)), #ffe2c0, #f3bd92 calc(6 * var(--u))); }
+  [data-part=evening] .light { background: radial-gradient(circle at var(--lamp), #fff3d6, #d9bd9c calc(3.5 * var(--u)), #8f88ac calc(7.5 * var(--u))); }
+  #h-room { --lamp: calc(8.86 * var(--u)) calc(.1 * var(--u)); }
+  #h-room[data-home=canho] { --lamp: calc(8.9 * var(--u)) calc(.5 * var(--u)); }
+  #h-room[data-home=nharieng] { --lamp: calc(6.2 * var(--u)) calc(.65 * var(--u)); }
+  .lamp { display: none; mix-blend-mode: screen; background: radial-gradient(circle at var(--lamp), rgba(255,214,130,.75), rgba(255,190,90,.2) calc(.7 * var(--u)), transparent calc(1.7 * var(--u))); }
+  [data-home=nharieng] .lamp { background: radial-gradient(circle at calc(5.06 * var(--u)) calc(.6 * var(--u)), rgba(255,214,130,.75), rgba(255,190,90,.2) calc(.5 * var(--u)), transparent calc(1.1 * var(--u))), radial-gradient(circle at calc(7.36 * var(--u)) calc(.6 * var(--u)), rgba(255,214,130,.75), rgba(255,190,90,.2) calc(.5 * var(--u)), transparent calc(1.1 * var(--u))); }
+  [data-part=evening] .lamp { display: block; }
+  #h-time, #h-left { z-index: 61; } /* above the light */
+  #h-time { position: absolute; right: 10px; top: 10px; padding: 5px 10px 5px 5px; background: #fff8ea; border: 2px solid #2b2320; border-radius: 10px; pointer-events: none; }
   .player > .held { inset: auto; translate: -50% 0; width: calc(.2 * var(--u)); height: calc(.26 * var(--u)); object-fit: contain; }
   .player > .stool { inset: auto auto 0 26%; width: calc(.54 * var(--u)); height: calc(.6 * var(--u)); }
   .thing > .meal { inset: auto auto 58% 2%; width: 40%; height: auto; } /* the meal on the table */
@@ -347,7 +390,7 @@
 <div id="top">
   <div id="newer" role="alert" hidden><span data-text="newer"></span>
     <button id="reload" class="main" data-text="reload"></button></div><div id="orders"></div><div id="hud" hidden></div><button id="retry" data-text="retry" data-hotkey="R" hidden></button><button id="drink" hidden></button>
-  <figure id="map"><canvas id="route" role="img"></canvas><figcaption id="legend"></figcaption></figure></div>
+  <figure id="map"><canvas id="route" role="img"></canvas><div id="time"></div><figcaption id="legend"></figcaption></figure></div>
 <div id="tray">
   <div id="languages" role="group"><button lang="vi">VI</button><button lang="en">EN</button></div>
   <a id="credits" href="src/art/CREDITS.txt" target="_blank" rel="noopener" data-text="credits"></a>
@@ -367,7 +410,7 @@
 </div>
 <div id="keys" hidden></div>
 <div id="result" hidden><div id="card" role="dialog" aria-modal="true" aria-labelledby="r-title">
-  <div><h1 id="r-title"></h1><p id="r-note"></p>
+  <div><h1 id="r-title"></h1><p id="r-note"></p><div id="r-time"></div>
     <div id="r-fight" role="img" hidden><div id="r-angry"></div><canvas id="r-player"></canvas>
       <svg viewBox="0 0 320 128" stroke="#2b2320" stroke-width="2" stroke-linejoin="round">
         <g id="r-plaster" transform="translate(240 40) rotate(-18)"><rect x="-15" y="-5" width="30" height="10" rx="5" fill="#f3c9a0"/><rect x="-5" y="-5" width="10" height="10" fill="#fff3e0" stroke-width="1"/></g>
@@ -393,7 +436,7 @@
 </div></div>
 <div id="room" hidden><div id="inside" role="dialog" aria-modal="true" aria-labelledby="h-title">
   <header><h1 id="h-title"></h1><div id="h-status"></div><button id="h-close" class="main" data-text="home.leave"></button></header>
-  <div id="h-view"><div id="h-strip" tabindex="-1"><div id="h-room"></div></div><p id="h-left"></p></div>
+  <div id="h-view"><div id="h-strip" tabindex="-1"><div id="h-room"></div></div><p id="h-left"></p><div id="h-time"></div></div>
   <div id="h-panel"></div>
   <nav id="h-jump" aria-label=""></nav>
   <p id="h-said" role="status"></p>
@@ -415,15 +458,15 @@
   <div><button id="e-close" class="main" data-text="happy.close"></button></div>
 </section></div>
 <div id="who" role="dialog" aria-modal="true" aria-labelledby="w-title" hidden><h1 id="w-title" data-text="rider.title"></h1><p data-text="rider.note"></p><div id="w-riders"></div></div>
-<script src="vendor/planck.min.js?v=6"></script>
-<script src="src/text.js?v=6"></script>
-<script src="src/sim.js?v=6"></script>
-<script src="src/receivers.js?v=6"></script>
-<script src="src/shop.js?v=6"></script>
-<script src="src/save.js?v=6"></script>
-<script src="src/art.js?v=6"></script>
-<script src="src/market.js?v=6"></script>
-<script src="src/home.js?v=6"></script>
-<script src="src/main.js?v=6"></script>
+<script src="vendor/planck.min.js?v=7"></script>
+<script src="src/text.js?v=7"></script>
+<script src="src/sim.js?v=7"></script>
+<script src="src/receivers.js?v=7"></script>
+<script src="src/shop.js?v=7"></script>
+<script src="src/save.js?v=7"></script>
+<script src="src/art.js?v=7"></script>
+<script src="src/market.js?v=7"></script>
+<script src="src/home.js?v=7"></script>
+<script src="src/main.js?v=7"></script>
 </body>
 </html>

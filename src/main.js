@@ -10,6 +10,7 @@
   const TOUCH_LIFT = 70; // px: keeps the held item visible above the finger
 
   let orderIndex = 0, levelIndex = 0, sim = null; // the order on screen, its road, and the trip
+  let part = 'morning';            // the part of the day on the road: a trip keeps the one it started in
   const stacks = {};               // how the player loaded each vehicle for each road the last time
   let held = null;                 // id of the item the player is placing
   let heldAngle = 0;
@@ -62,6 +63,7 @@
     floats = [];
     drawWords();
     drawTray();
+    drawTime();
     sizeMap();
   }
 
@@ -75,6 +77,7 @@
     const order = purse.orders[index];
     levelIndex = order.road;
     sim = new Game(levelIndex, Shop.kit(purse, order));
+    part = Shop.dayPart(purse);
     const whole = sim.restore(stacks[stackKey()] || []);
     heldAngle = 0;
     held = nextUnplaced();
@@ -199,9 +202,11 @@
     $('drink').hidden = !driving || !sim.water;
     $('map').hidden = !loading && !driving;
     if (loading) drawTray();
-    if (loading || driving) sizeMap();
+    if (loading || driving) { drawTime(); sizeMap(); }
     if (sim.phase === 'done') showTrip();
   }
+
+  const drawTime = () => $('time').replaceChildren(window.Market.dayLine(part));
 
   function button(label, onclick) {
     const b = document.createElement('button');
@@ -375,10 +380,11 @@
   }
 
   // ---- the panel after a trip, before bed and in the morning ----
-  // who: [receiver, mood]. home: id of the home to show. rows: [label, amount in k]. buttons: [label, what it does], the main one first.
-  function showCard({ title, note = '', who, home, fight, rows = [], mood, buttons }) {
+  // time: the part of the day it was; the marker moves on to the one it is now. who: [receiver, mood]. home: id of the home to show. rows: [label, amount in k]. buttons: [label, what it does], the main one first.
+  function showCard({ title, note = '', time, who, home, fight, rows = [], mood, buttons }) {
     $('r-title').textContent = title;
     $('r-note').textContent = note;
+    $('r-time').replaceChildren(...(time ? [window.Market.dayLine(Shop.dayPart(purse), { from: time, names: true })] : []));
     $('r-who').hidden = !who;
     $('r-fight').hidden = !fight;
     $('r-face').hidden = !!fight; // that face is in the fight
@@ -454,7 +460,7 @@
         : r.delivered < r.loaded ? 'trip.some' : r.onTime ? 'trip.all' : 'trip.allLate', { delivered: r.delivered, loaded: r.loaded }),
       note: purse.money < 0 ? debtNote() : record ? t('trip.record')
           : best[levelIndex] ? t('trip.best', { money: money(Math.round(best[levelIndex] * order.rate)) }) : '',
-      who: [order.who, Receivers.mood(r)], rows, buttons: nextSteps(),
+      time: part, who: [order.who, Receivers.mood(r)], rows, buttons: nextSteps(),
     });
   }
 
@@ -472,7 +478,7 @@
         t(left ? 'crash.dayLost' : 'crash.day', { n: left }), t('crash.tomorrow', { energy: percent(Shop.HOSPITAL_ENERGY) }),
         ...(purse.money < 0 ? [debtNote()] : []),
       ].join(' '),
-      who: [order.who, by ? 'buc' : mood], fight: by,
+      time: part, who: [order.who, by ? 'buc' : mood], fight: by,
       rows: [...(pay ? [[t(by ? 'stopped.pay' : 'crash.goods'), pay]] : []), [t(by ? 'fight.hospital' : 'crash.hospital'), -crash.hospital],
         ...(by ? [] : [[t('crash.repair', { car: VEHICLES[purse.car].name.toLowerCase() }), -crash.repair]]),
         ...(order.fine ? [[t('crash.fine'), -order.fine]] : []), [t('wallet'), purse.money]],
@@ -488,7 +494,7 @@
       title: t(trip.over ? 'stopped.over' : 'stopped.halfway'),
       note: trip.over ? t('stopped.delivered', { delivered: trip.delivered, loaded: trip.loaded })
         : t('stopped.waiting', { who, seconds: Math.ceil(order.clock) }),
-      rows: [...(trip.over ? [[t('stopped.pay'), trip.pay]] : trip.pay ? [[t('stopped.dropFee'), trip.pay]] : []),
+      time: part, rows: [...(trip.over ? [[t('stopped.pay'), trip.pay]] : trip.pay ? [[t('stopped.dropFee'), trip.pay]] : []),
         ...(trip.fine ? [[t('trip.fine'), -trip.fine]] : []), [t('wallet'), purse.money]],
       buttons: trip.over ? nextSteps() : [[t('stopped.again', { who }), openNext], toMarket(), toBed()],
     });
@@ -502,7 +508,7 @@
     const soldOut = open.some((o) => Shop.fits(LEVELS[o.road], purse.car)); // else it is the vehicle that does not get in
     showCard({ title: t(soldOut ? 'evening.soldOut' : left ? 'evening.stuck' : 'evening.done'),
       note: soldOut ? t('evening.soldOutNote', { n: left }) : left ? t('evening.stuckNote', { n: left, car: VEHICLES[purse.car].name.toLowerCase() }) : t('evening.doneNote'),
-      rows: [[t('wallet'), purse.money]], buttons: [toBed(), toMarket()] });
+      time: part, rows: [[t('wallet'), purse.money]], buttons: [toBed(), toMarket()] });
   }
 
   // The home, between two orders or for the evening. The market leads back there when the player came from home.
@@ -846,8 +852,8 @@
   const viewRight = () => cam.x + (view.w - cam.px) / cam.scale;
 
   // The street behind the road: it moves slower, and stays below a road that climbs.
-  function drawBackdrop() {
-    const look = Art.LOOKS[levelIndex % Art.LOOKS.length], left = viewLeft(), right = viewRight();
+  function drawBackdrop(look) {
+    const left = viewLeft(), right = viewRight();
     screenSpace();
     const sky = ctx.createLinearGradient(0, 0, 0, cam.py);
     look.sky.forEach((c, i) => sky.addColorStop(i, c));
@@ -871,6 +877,7 @@
       ctx.fillStyle = 'rgba(60,45,40,.35)';
       for (let x = Math.floor(left); x < right; x++) ctx.fillRect(x, foot + 0.02, 0.012, 0.14);
     }
+    ctx.fillStyle = look.haze; ctx.fillRect(left, foot - 0.3, right - left, 0.62);
   }
 
   // The road picture is cut into columns that follow the ground of the physics.
@@ -896,6 +903,13 @@
     }
   }
 
+  // The light of the day on the road, before the holes, the bumps and the signs are drawn on it.
+  function shadeRoad(look, left, right) {
+    ctx.beginPath(); ctx.moveTo(left, -40);
+    for (let x = left; x < right + 0.1; x += 0.1) ctx.lineTo(x, ground(x));
+    ctx.lineTo(right + 0.1, -40); ctx.closePath(); ctx.fillStyle = look.ground; ctx.fill();
+  }
+
   function drawBump(a, w) {
     const band = (x0, x1, deep, fill) => {
       ctx.beginPath();
@@ -909,9 +923,10 @@
     band(a, a + w, 0.3, light);
   }
 
-  function drawRoad() {
+  function drawRoad(look) {
     const left = viewLeft(), right = viewRight(), seen = (x) => x > left - 3 && x < right + 3;
     drawSurface(left, right);
+    shadeRoad(look, left, right);
     for (const f of sim.level.road) {
       const a = START_X + f.x, m = a + f.w / 2;
       if (f.type !== 'hole' && f.type !== 'bump') continue;
@@ -971,10 +986,10 @@
   }
 
   // Darker towards the edges, so the eye stays on the vehicle.
-  function drawVignette() {
+  function drawVignette(look) {
     screenSpace();
     const g = ctx.createRadialGradient(cam.px, cam.py - 80, view.h * 0.4, cam.px, cam.py - 80, Math.max(view.w, view.h) * 0.8);
-    g.addColorStop(0, 'rgba(40,20,20,0)'); g.addColorStop(1, 'rgba(40,20,20,.42)');
+    look.edge.forEach((c, i) => g.addColorStop(i, c));
     ctx.fillStyle = g; ctx.fillRect(0, 0, view.w, view.h);
     worldSpace();
   }
@@ -1015,12 +1030,13 @@
 
   function draw() {
     ctx.strokeStyle = INK; ctx.lineWidth = 0.025; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    drawBackdrop();
-    drawRoad();
+    const look = Art.look(levelIndex, part);
+    drawBackdrop(look);
+    drawRoad(look);
     drawVehicle();
     drawCargo();
     for (const i of sim.cargo) if (i.strap) drawStrap(i);
-    drawVignette();
+    drawVignette(look);
     if (tying && pointer) {
       const w = toWorld(pointer), target = sim.itemAt(w.x, w.y);
       if (target) at(target.body, () => {

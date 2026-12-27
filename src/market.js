@@ -156,6 +156,19 @@
     if (act) { e.dataset.key = 'why'; e.onclick = act; }
     return e;
   }
+  // The four parts of the day with a marker on the one it is. from: where the marker starts, to be seen moving on.
+  // names: with a word under each stop, else only the one it is beside them.
+  function dayLine(part, { from = part, names = false } = {}) {
+    const marker = el('i', 'marker'), at = (p) => `${12.5 + 25 * Shop.PARTS.indexOf(p)}%`, name = (p) => t(`part.${p}`);
+    const track = el('span', 'track', ...Shop.PARTS.map((p, i) => el('span', i < Shop.PARTS.indexOf(part) ? 'past' : p === part ? 'now' : '', names ? name(p) : '')), marker);
+    const e = el('div', names ? 'when named' : 'when', track, ...(names ? [] : [el('b', '', name(part))]));
+    e.setAttribute('role', 'img');
+    e.setAttribute('aria-label', t('part.label', { part: name(part) }));
+    e.dataset.part = part;
+    marker.style.left = at(part);
+    if (from !== part && !calm()) marker.animate([{ left: at(from) }, { left: at(part) }], { duration: 1100, delay: 350, fill: 'backwards', easing: 'ease-in-out' });
+    return e;
+  }
   // The numbers on top. draw(): the ones that have just changed light up, and spent money falls out of the wallet.
   // said: where a screen reader hears what was paid. A part with an `act` is a button that explains the number.
   function statusLine(host, box, said) {
@@ -322,6 +335,7 @@
     function draw() {
       const active = document.activeElement, focused = active && (active.dataset.key || active.dataset.ware);
       drawings = [[player, (canvas) => host.drawFigure(canvas, Shop.look(host.purse()))]];
+      $('market').dataset.part = Shop.dayPart(host.purse());
       street.hidden = !!inside;
       counter.hidden = !inside;
       $('m-jump').setAttribute('aria-label', t('market.jump'));
@@ -398,5 +412,5 @@
     };
   }
 
-  return { STALLS, SPOUSE, CLOSE_UP, stallOf, wares, create, el, calm, draggable, statusLine, statusPart };
+  return { STALLS, SPOUSE, CLOSE_UP, stallOf, wares, create, el, calm, draggable, statusLine, statusPart, dayLine };
 });
