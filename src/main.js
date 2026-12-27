@@ -32,7 +32,8 @@
     ({ purse, best } = saved);
     $('newer').hidden = !saved.newer;
   } catch { /* private mode: nothing saved */ }
-  function save() { try { Save.write(localStorage, { purse, best }); } catch { /* private mode */ } }
+  let replaced = false; // another save took the place of this one: write nothing until the page has loaded again
+  function save() { if (replaced) return; try { Save.write(localStorage, { purse, best }); } catch { /* private mode */ } }
 
   // ---- language ----
   let chosen = null;
@@ -48,6 +49,8 @@
     }
     $('keys').textContent = t(matchMedia('(pointer: coarse)').matches ? 'keys.touch' : 'keys.keyboard');
     $('languages').setAttribute('aria-label', t('language'));
+    $('l-less').setAttribute('aria-label', t('lend.less'));
+    $('l-more').setAttribute('aria-label', t('lend.more'));
     for (const b of $('languages').children) {
       const on = b.lang === Texts.language();
       b.className = on ? 'on' : '';
@@ -122,6 +125,7 @@
       trip.record = best[road] > before;
     }
     save();
+    window.Account.saved();
     return trip;
   }
 
@@ -381,7 +385,7 @@
 
   // ---- the panel after a trip, before bed and in the morning ----
   // time: the part of the day it was; the marker moves on to the one it is now. who: [receiver, mood]. home: id of the home to show. rows: [label, amount in k]. buttons: [label, what it does], the main one first.
-  function showCard({ title, note = '', time, who, home, fight, rows = [], mood, buttons }) {
+  function showCard({ title, note = '', time, who, home, fight, rows = [], mood, invite, buttons }) {
     $('r-title').textContent = title;
     $('r-note').textContent = note;
     $('r-time').replaceChildren(...(time ? [window.Market.dayLine(Shop.dayPart(purse), { from: time, names: true })] : []));
@@ -414,6 +418,7 @@
       b.className = i ? '' : 'main';
       return b;
     }));
+    $('r-invite').hidden = !(invite && window.Account.invite());
     $('result').hidden = false;
     if (fight) drawFight(fight);
     if (sim.phase !== 'done') refresh();
@@ -540,15 +545,17 @@
     }
     if (day.doctor) rows.push([t('day.doctor'), -day.doctor]);
     for (const [bill, cost] of Object.entries(day.paid || {})) rows.push([t(`bill.${bill}`), -cost]);
-    if (day.contract && day.contract.bonus) rows.splice(-Object.keys(day.paid).length, 0, [t('day.bonus'), day.contract.bonus]);
+    if (day.late) rows.push([t('day.lendLate'), -day.late]);
+    if (day.contract && day.contract.bonus) rows.splice(-Object.keys(day.paid).length - (day.late ? 1 : 0), 0, [t('day.bonus'), day.contract.bonus]);
     rows.push([t('wallet'), day.money]);
     if (day.lost) purse = Shop.newPurse();
     save();
+    window.Account.saved();
     openNext();
     const { due, total } = Shop.bills(purse), days = due - purse.day, home = purse.home.id;
     const ahead = day.money < 0 ? debtNote() : total ? t(days ? 'day.billsIn' : 'day.billsTomorrow', { days, money: money(total) }) : '';
     showCard(day.lost ? { title: t('lost.title', { day: day.day }), rows, home, note: t('lost.note', { n: Shop.PRICES.debtBills }), buttons: [[t('lost.again'), () => { openNext(); askWho(); }]] }
-      : { title: t('day.over', { day: day.day }), rows, home, mood: { moods: day.moods, happy: day.happy }, buttons: [[t('day.next', { day: purse.day }), openNext], toMarket()],
+      : { title: t('day.over', { day: day.day }), rows, home, mood: { moods: day.moods, happy: day.happy }, invite: !!day.paid, buttons: [[t('day.next', { day: purse.day }), openNext], toMarket()],
         note: [t('day.delivered', { delivered: day.delivered, orders: day.orders }), day.doctor ? t('day.ill') : '', contractNote(day), ahead].filter(Boolean).join(' ') });
   }
 
@@ -629,11 +636,12 @@
     $('market').hidden = true;
     drawStatus();
     afterMarket();
+    window.Account.saved();
   }
 
   // ---- home ----
   const home = window.Home.create({
-    purse: () => purse, save, status: statusParts, picture: Art.url, drawFigure, drawCar, drawPlayer, drawAsleep, sleep, leave: leaveHome,
+    purse: () => purse, save, status: statusParts, picture: Art.url, drawFigure, drawCar, drawPlayer, drawAsleep, sleep, leave: leaveHome, openLend,
     market() {
       const { at } = home;
       $('room').hidden = true;
@@ -661,6 +669,55 @@
     market.back('spouse');
   }
   $('g-cancel').onclick = closeWedding;
+
+  // ---- borrowing money and paying it back early ----
+  const LEND_FIRST = 300; // the amount the dialog opens with
+  let lendFrom = 'bank', lendWish = LEND_FIRST;
+  function drawLend() {
+    const back = !!purse.borrowed, show = back ? Home.repaying(purse, lendWish) : Home.lending(purse, lendFrom, lendWish);
+    $('l-title').textContent = show.title;
+    $('l-from').hidden = back;
+    for (const b of $('l-from').children) b.setAttribute('aria-pressed', b.dataset.from === lendFrom);
+    $('l-lines').replaceChildren(...show.lines.map((line, i) => {
+      const p = document.createElement('p');
+      p.textContent = line;
+      if (show.bad && i === show.lines.length - 1) p.className = 'bad';
+      return p;
+    }));
+    $('l-pick').hidden = !show.amount;
+    $('l-amount').textContent = money(show.amount);
+    for (const [id, to] of [['l-less', show.less], ['l-more', show.more]]) {
+      $(id).disabled = to === null;
+      $(id).onclick = () => { lendWish = to; drawLend(); };
+    }
+    $('l-all').hidden = !back;
+    $('l-all').disabled = show.amount === show.all;
+    $('l-all').onclick = () => { lendWish = show.all; drawLend(); };
+    $('l-rows').replaceChildren(...show.rows.map(([label, value]) => {
+      const row = document.createElement('div');
+      row.append(document.createElement('dt'), document.createElement('dd'));
+      row.firstChild.textContent = label;
+      row.lastChild.textContent = value;
+      return row;
+    }));
+    $('l-yes').hidden = !show.yes;
+    $('l-yes').textContent = show.yes || '';
+    $('l-yes').onclick = () => { if (show.act()) { save(); closeLend(); } };
+    if (document.activeElement && document.activeElement.disabled) $('l-no').focus();
+  }
+  function openLend() {
+    lendWish = LEND_FIRST;
+    lendFrom = Shop.whyNoLoan(purse, 'bank') && !Shop.whyNoLoan(purse, 'lender') ? 'lender' : 'bank';
+    $('lend').hidden = false;
+    drawLend();
+    $('l-no').focus(); // borrowing is a choice: no yes is ready to be pressed
+  }
+  function closeLend() {
+    $('lend').hidden = true;
+    home.open('book');
+  }
+  $('l-no').onclick = closeLend;
+  for (const b of $('l-from').children) b.onclick = () => { lendFrom = b.dataset.from; drawLend(); };
 
   // ---- the name of the company ----
   function openCompany() {
@@ -1162,6 +1219,7 @@
   addEventListener('keydown', (e) => {
     if (!$('mood').hidden) { if (e.code === 'Escape' && !e.repeat) closeMood(); return; }
     if (!$('company').hidden) { if (e.code === 'Escape' && !e.isComposing) closeCompany(); return; } // the rest is typing
+    if (!$('lend').hidden) { if (e.code === 'Escape' && !e.repeat) closeLend(); return; }
     if (!$('wedding').hidden) { if (e.code === 'Escape') closeWedding(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey || !$('who').hidden) return;
     if (!$('market').hidden) {
@@ -1218,6 +1276,10 @@
   if (stopped) showStopped(stopped);
   askWho();
   snapCamera(); // again, now that the tray has its height
+  window.Account.start({
+    idle: () => sim.phase !== 'drive' && sim.phase !== 'settle' && !purse.trip,
+    swap: () => { replaced = true; location.reload(); },
+  });
   window.game = { get sim() { return sim; }, toScreen }; // for debugging in the console
   requestAnimationFrame(frame);
 })();

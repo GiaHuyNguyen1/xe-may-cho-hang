@@ -92,8 +92,16 @@
   // What moves it, by cause, each with a text `mood.<cause>`. drop: a good that did not arrive, at most `drops` of them a trip.
   const MOODS = {
     bath: 3, meal: 3, time: 4, parents: 3, order: 1, clothes: 2, furniture: 4, home: 20, spouse: 20, baby: 20, dog: 10, cat: 10,
-    drop: -1, late: -1, fine: -3, crash: -10, fight: -10, debt: -3, hungry: -2, sick: -4, dusty: -2,
+    drop: -1, late: -1, fine: -3, crash: -10, fight: -10, debt: -3, lender: -8, hungry: -2, sick: -4, dusty: -2,
   };
+  // Who lends money. parts: how many weekly parts. rate: the interest of a week, as a share of what the parts still have to pay
+  // back in the end, so every part is the same. most: the biggest amount. order: what the bank lends for every order that made
+  // a receiver happy. late: what the neighbour takes on top when his part leaves the wallet below zero, with MOODS.lender.
+  const LENDERS = {
+    bank: { parts: 10, rate: 0.01, most: 3000, order: 30 },
+    lender: { parts: 2, rate: 0.15, most: 500, late: 50 },
+  };
+  const LEND_STEP = 100; // amounts go up and down by this much, and nobody lends less
   const BILL_DAYS = 7; // how long the hospital bill of a fight stays in the account book
   // Bought once, moves along to every new home. nap, time: energy on top of EVENING.
   // sleep: energy on top of a night without dinner. water: bottles every morning. Without any of these it is only nice to look at.
@@ -141,6 +149,10 @@
   // happy: see HAPPY. beaten: the last fight that sent the player to hospital, for the account book: who, on which day, what it cost.
   const cheer = () => ({ happy: HAPPY.start, beaten: null });
 
+  // good: orders that made a receiver happy, see LENDERS. borrowed: null, or the open loan: from whom, what it still owes without
+  // interest, how many parts are left, the day it was taken, and debt: it was taken in debt, see debtAge().
+  const credit = () => ({ good: 0, borrowed: null });
+
   // How angry each receiver is, from 0 to one step before the limit. sorry: who has hit the player and regrets it, until
   // their next order is done.
   const peace = () => ({ anger: Object.fromEntries(Object.keys(RECEIVERS).map((id) => [id, 0])), sorry: [] });
@@ -148,7 +160,7 @@
   // rider: the character, null until the player has chosen one. ingredients: meals that can be cooked at home.
   // company: null, or its name and the orders delivered for the contract of the week up to this morning, null before the first contract.
   function newPurse(random = Math.random) {
-    return morning({ rider: null, day: 1, money: PRICES.startMoney, energy: 1, water: 1, straps: 0, ingredients: 0, helmet: false, workers: 0, car: 'xemay', cars: { xemay: newCar('xemay') }, home: rentedRoom(), company: null, family: single(), ...bare(), ...wardrobe(), ...peace(), ...cheer() }, random);
+    return morning({ rider: null, day: 1, money: PRICES.startMoney, energy: 1, water: 1, straps: 0, ingredients: 0, helmet: false, workers: 0, car: 'xemay', cars: { xemay: newCar('xemay') }, home: rentedRoom(), company: null, family: single(), ...bare(), ...wardrobe(), ...peace(), ...cheer(), ...credit() }, random);
   }
 
   // ---- the orders of a day ----
@@ -212,11 +224,15 @@
   // The day of the bills that end the game when the player is still in debt that evening.
   const debtDay = (p) => bills(p).due + PRICES.billDays * Math.max(0, PRICES.debtBills - debtAge(p));
 
+  // Money that ends a debt. Borrowed money does not: with a loan taken in debt, the count waits until the wallet could pay
+  // all of the loan back. So a loan buys time once, and never starts the count again.
+  const outOfDebt = (p) => p.money >= (p.borrowed && p.borrowed.debt ? early(p, p.borrowed.owes) : 0);
+
   // Starts a day. today: for the summary in the evening. debt: see debtAge(), one more on the morning after the bills.
   // crash: what sent the player to hospital today and the order it happened on, null without it: a crash (crashBill) or a fight (upset).
   // cooked: the meal of this evening is eaten.
   function morning(p, random = Math.random) {
-    const debt = p.money < 0 ? debtAge(p) + ((p.day - 1) % PRICES.billDays ? 0 : 1) : 0;
+    const debt = p.money < 0 ? debtAge(p) + ((p.day - 1) % PRICES.billDays ? 0 : 1) : outOfDebt(p) ? 0 : debtAge(p);
     const orders = p.next ? serve(p, p.next, random) : makeOrders(p, random);
     Object.assign(p, { orders, next: null, trip: null, today: { trips: 0, market: 0, debt, crash: null, cooked: false, ...atHome() } });
     return Object.assign(p, { stock: makeStock(p) });
@@ -275,7 +291,7 @@
     const dropped = droppedOn(trip);
     if (dropped) feel(p, 'drop', MOODS.drop * Math.min(HAPPY.drops, dropped));
     if (trip.late) feel(p, 'late');
-    if (trip.over && trip.mood === 'vui') feel(p, 'order');
+    if (trip.over && trip.mood === 'vui') { feel(p, 'order'); p.good++; }
   }
 
   // ---- the bath ----
@@ -371,7 +387,7 @@
     }
     p.today.dust++;
     feelTrip(p, trip, crash);
-    if (p.money >= 0) p.today.debt = 0;
+    if (outOfDebt(p)) p.today.debt = 0;
     order.clock = trip.clock;
     if (trip.over) order.done = { pay: trip.pay, delivered: trip.delivered, loaded: trip.loaded, mood: trip.mood };
     return trip;
@@ -426,6 +442,9 @@
   const isOrder = (o) => !!o && !!LEVELS[o.road] && !!RECEIVERS[o.who] && Number.isFinite(o.rate) && Number.isFinite(o.clock)
     && (o.luck === null || Number.isFinite(o.luck)) && Number.isFinite(o.fine);
   const isOrders = (list) => Array.isArray(list) && list.length > 0 && list.every(isOrder);
+  const isCredit = ({ good, borrowed: b, day }) => isCount(good) && (b === null || (!!b && Object.hasOwn(LENDERS, b.from) && isCount(b.owes) && b.owes >= 1
+    && b.owes <= LENDERS[b.from].most && isCount(b.left) && b.left >= 1 && b.left <= LENDERS[b.from].parts && isCount(b.day) && b.day >= 1 && b.day <= day
+    && typeof b.debt === 'boolean'));
   const isCount = (n) => Number.isInteger(n) && n >= 0;
   const areOf = (list, ids) => Array.isArray(list) && new Set(list).size === list.length && list.every((id) => ids.includes(id));
   const isHomely = ({ furniture, next, care, today }) => areOf(furniture, Object.keys(FURNITURE)) && (next === null || isOrders(next))
@@ -439,7 +458,7 @@
   function isPurse(p) {
     return isWallet(p) && (p.rider === null || RIDERS.includes(p.rider)) && isDressed(p) && typeof p.helmet === 'boolean' && isHome(p.home) && isCompany(p.company) && isFamily(p)
       && isStock(p.stock) && Number.isInteger(p.ingredients) && p.ingredients >= 0 && isOrders(p.orders)
-      && !!p.today && Number.isFinite(p.today.trips) && Number.isFinite(p.today.market) && typeof p.today.cooked === 'boolean' && isHomely(p) && isPeace(p) && isCheer(p)
+      && !!p.today && Number.isFinite(p.today.trips) && Number.isFinite(p.today.market) && typeof p.today.cooked === 'boolean' && isHomely(p) && isPeace(p) && isCheer(p) && isCredit(p)
       && isCrash(p.today.crash) && (!p.today.crash || !!(p.orders[p.today.crash.order] || {}).done)
       && (p.trip === null || (!!p.trip && !!p.orders[p.trip.order] && Number.isFinite(p.trip.pay) && Number.isFinite(p.trip.clock) && Number.isFinite(p.trip.fine) && isCount(p.trip.snapped) && isStock(p.trip.used) && isCrash(p.trip.crash)));
   }
@@ -538,8 +557,56 @@
   function bills(p, day = p.day) {
     const { rent, fees } = HOMES[p.home.id], due = Math.ceil(day / PRICES.billDays) * PRICES.billDays;
     const items = Object.fromEntries(Object.entries({ rent, fees, loan: p.home.left ? weeklyPart(p.home.id) : 0, office: p.company ? COMPANY.office : 0,
-      ...Object.fromEntries(Object.keys(FAMILY).map((id) => [id, has(p, id) ? FAMILY[id].cost : 0])), school: schoolFee(p, due) }).filter(([, cost]) => cost));
+      ...Object.fromEntries(Object.keys(FAMILY).map((id) => [id, has(p, id) ? FAMILY[id].cost : 0])), school: schoolFee(p, due), ...lentPart(p, due) }).filter(([, cost]) => cost));
     return { due, items, total: Object.values(items).reduce((a, b) => a + b, 0) };
+  }
+
+  // ---- borrowing money ----
+  // One part of a loan. Every part pays back the same and has the same interest.
+  const interest = ({ from, owes, left }) => Math.round((owes * LENDERS[from].parts * LENDERS[from].rate) / left);
+  const payBack = ({ owes, left }) => Math.ceil(owes / left);
+  const partOf = (loan) => payBack(loan) + interest(loan);
+  const afterPart = (loan) => { const owes = loan.owes - payBack(loan); return owes > 0 ? { ...loan, owes, left: loan.left - 1 } : null; };
+  // The part in the bills of the day `due`. The first one is never due on the day the money was taken.
+  const lentPart = ({ borrowed: b }, due) => (b && due > b.day ? { [b.from]: partOf(b) } : {});
+  // A loan until its end: the next part, the day of it and of the last one, how many parts, and what they cost together.
+  function outlook(loan, day) {
+    const { billDays } = PRICES, first = Math.ceil(Math.max(day, loan.day + 1) / billDays) * billDays;
+    let total = 0, parts = 0;
+    for (let l = loan; l; l = afterPart(l)) { total += partOf(l); parts++; }
+    return { part: partOf(loan), parts, first, last: first + billDays * (parts - 1), total, interest: total - loan.owes };
+  }
+  // The most one of the LENDERS gives this player.
+  const lendMost = (p, from) => { const { most, order } = LENDERS[from]; return Math.min(most, order ? Math.floor((p.good * order) / LEND_STEP) * LEND_STEP : most); };
+  // Why nobody lends money now, or null: 'open' (one loan at a time, so a loan never pays a loan), 'debt' (the bank wants a
+  // wallet that is not below zero), 'old' (a debt that saw two bills: the neighbour does not believe in it either), 'new' (the
+  // bank does not know the player yet).
+  function whyNoLoan(p, from) {
+    if (p.borrowed) return 'open';
+    if (debtAge(p) >= PRICES.debtBills) return 'old';
+    if (from === 'bank' && (p.money < 0 || debtAge(p))) return 'debt';
+    return lendMost(p, from) < LEND_STEP ? 'new' : null;
+  }
+  const newLoan = (p, from, amount) => ({ from, owes: amount, left: LENDERS[from].parts, day: p.day, debt: p.money < 0 || debtAge(p) > 0 });
+  // What the player sees before saying yes.
+  const terms = (p, from, amount) => outlook(newLoan(p, from, amount), p.day);
+  function borrow(p, from, amount) {
+    if (!LENDERS[from] || whyNoLoan(p, from) || !Number.isInteger(amount) || amount < LEND_STEP || amount % LEND_STEP || amount > lendMost(p, from)) return false;
+    p.borrowed = newLoan(p, from, amount);
+    p.money += amount;
+    return true;
+  }
+  // What it costs to pay `amount` of the loan back today: the interest of this week for it is due, the one of later weeks is not.
+  const early = ({ borrowed: b }, amount) => amount + Math.ceil((interest(b) * amount) / b.owes);
+  // Pays back a part of the loan, or all of it. The last day stays, the parts get smaller.
+  function repay(p, amount) {
+    const b = p.borrowed;
+    if (!b || !Number.isInteger(amount) || amount < 1 || amount > b.owes || early(p, amount) > p.money) return false;
+    p.money -= early(p, amount);
+    b.owes -= amount;
+    if (!b.owes) p.borrowed = null;
+    if (outOfDebt(p)) p.today.debt = 0;
+    return true;
   }
 
   // How many people eat a meal cooked at home. The family is counted here and nowhere else.
@@ -748,12 +815,16 @@
     p.money += bonus;
     if (deal) p.company.delivered = day === due ? 0 : deal.done;
     const paid = day === due ? items : null; // empty for a home that costs nothing
-    if (p.money >= 0) today.debt = 0; // paid back before these bills: what they leave open is a new debt
+    if (outOfDebt(p)) today.debt = 0; // paid back before these bills: what they leave open is a new debt
     const lost = !!paid && debtAge(p) >= PRICES.debtBills && p.money < 0;
     if (paid) {
       p.money -= total;
       if (p.home.left) p.home.left--;
     }
+    // The neighbour got his part from an empty wallet. The bank only writes it down.
+    const late = paid && paid.lender && p.money < 0 ? LENDERS.lender.late : 0;
+    p.money -= late;
+    if (paid && p.borrowed && paid[p.borrowed.from]) p.borrowed = afterPart(p.borrowed);
     const doctor = doctorBill(p, random); // after `lost`: a child that falls ill never loses the game this evening
     p.money -= doctor;
     p.energy = wakeUp(p, today.cooked); // the income came after dinner time
@@ -763,14 +834,15 @@
     if (!today.crash && today.dust) feel(p, 'dusty');
     if (doctor) feel(p, 'sick');
     if (p.money < 0) feel(p, 'debt');
+    if (late) feel(p, 'lender');
     feel(p, 'day', -dayTakes(p));
     p.water = Math.max(p.water, Math.min(PRICES.maxWater, p.water + comfort(p, 'water'))); // cold from the fridge
     p.day++;
     morning(p, random);
     return { day, delivered, orders: orders.length, trips: today.trips, market: today.market, crash: today.crash,
-      fines: orders.reduce((sum, o) => sum + o.fine, 0), meal, spouse, crew, doctor, contract: deal && { ...deal, bonus }, paid, lost, money: p.money, moods: today.moods, happy: p.happy };
+      fines: orders.reduce((sum, o) => sum + o.fine, 0), meal, spouse, crew, doctor, contract: deal && { ...deal, bonus }, paid, late, lost, money: p.money, moods: today.moods, happy: p.happy };
   }
 
-  return { HAPPY, MOODS, cheer, feel, tipFactor, cheerEnergy, dayTakes, canBathe, bathe, fightBill, ANGER, peace, temper, PRICES, CARS, COMPANY, FAMILY, SCHOOL, DOCTOR, BREAKS, single, has, schoolDay, atSchool, familyNeeds, canJoin, join, dinner, sleepEnergy, RIDERS, CLOTHES, wardrobe, wear, ORDERS, STOCK, makeStock, stockLeft, offer, soldOut, PARTS, dayPart, HOMES, LOAN, HOSPITAL_ENERGY, downPayment, weeklyPart, rentedRoom, newPurse, morning, isWallet, isPurse, canTake, nextOrder, orderValue, crashBill, trackTrip, closeTrip,
+  return { LENDERS, LEND_STEP, credit, lendMost, whyNoLoan, terms, outlook, borrow, early, repay, HAPPY, MOODS, cheer, feel, tipFactor, cheerEnergy, dayTakes, canBathe, bathe, fightBill, ANGER, peace, temper, PRICES, CARS, COMPANY, FAMILY, SCHOOL, DOCTOR, BREAKS, single, has, schoolDay, atSchool, familyNeeds, canJoin, join, dinner, sleepEnergy, RIDERS, CLOTHES, wardrobe, wear, ORDERS, STOCK, makeStock, stockLeft, offer, soldOut, PARTS, dayPart, HOMES, LOAN, HOSPITAL_ENERGY, downPayment, weeklyPart, rentedRoom, newPurse, morning, isWallet, isPurse, canTake, nextOrder, orderValue, crashBill, trackTrip, closeTrip,
     cleanName, nameFits, companyNeeds, canOpen, openCompany, contract, maxWorkers, wage, canHire, debtDay, kit, look, goods, buy, hire, fire, ride, fits, idleCars, bills, bestPay, eaters, mealPrice, canCook, cook, wakeUp, endDay, EVENING, ACTIVITIES, FURNITURE, bare, atHome, tomorrow, whyNot, spend, activitiesLeft, owns, furnish, napEnergy, nap, hasKin, timeEnergy, CHECK, checkChance, RESCUE, rescues, rescue, setOff };
 });

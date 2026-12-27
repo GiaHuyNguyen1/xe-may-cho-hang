@@ -20,7 +20,8 @@
   // 11: things to do at home (`furniture`, `next` and `care` in the purse, `nap`, `evening` and `snapped` in `today`, `snapped` in `trip`).
   // 12: the receivers get angry (`anger` and `sorry` in the purse, `by` in the crash of a day).
   // 13: happiness and the bath (`happy` and `beaten` in the purse, `washed`, `dust` and `moods` in `today`).
-  const VERSION = 13;
+  // 14: loans (`good` and `borrowed` in the purse).
+  const VERSION = 14;
   // Before version 1 the purse and every record had their own key. They are read once and never changed.
   const OLD_PURSE_KEY = 'cho-hang-purse', OLD_BEST_KEY = 'cho-hang-best-';
 
@@ -31,7 +32,7 @@
   function load(storage, roads) {
     const best = (read) => Array.from({ length: roads }, (_, i) => pay(read(i)));
     // A purse from before version 2 wakes up on its day and gets the orders of that day.
-    const old = (p) => (Shop.isWallet(p) ? Shop.morning(Object.assign(p, { rider: null, ingredients: 0, helmet: false, home: Shop.rentedRoom(), company: null, family: Shop.single(), ...Shop.bare(), ...Shop.wardrobe(), ...Shop.peace(), ...Shop.cheer() })) : p);
+    const old = (p) => (Shop.isWallet(p) ? Shop.morning(Object.assign(noLoans(p), { rider: null, ingredients: 0, helmet: false, home: Shop.rentedRoom(), company: null, family: Shop.single(), ...Shop.bare(), ...Shop.wardrobe(), ...Shop.peace(), ...Shop.cheer() })) : p);
     // Version 2 goes on with its day. A trip that tipped over back then had no bill, so it gets none now.
     const noCrash = (p) => {
       if (!Shop.isWallet(p)) return;
@@ -81,6 +82,8 @@
       const { washed, dust, moods } = Shop.atHome();
       if (p.today && typeof p.today === 'object') Object.assign(p.today, { washed, dust, moods }, Array.isArray(p.orders) && { dust: p.orders.filter((o) => o && o.done).length });
     };
+    // Before version 14 nobody lent money, and nobody counted the orders that went well: three for every day behind the player.
+    const noLoans = (p) => (Shop.isWallet(p) ? Object.assign(p, Shop.credit(), { good: Math.max(0, 3 * (Math.floor(p.day) - 1)) }) : p);
     // Everybody starts in the same clothes. No version of its own: version 6 was played for a while without them.
     const dress = (p) => { if (Shop.isWallet(p) && p.clothes === undefined && p.worn === undefined) Object.assign(p, Shop.wardrobe()); };
     const purse = (p) => (Shop.isPurse(p) ? p : Shop.newPurse());
@@ -104,6 +107,7 @@
       if (save.v < 11) bareHome(save.purse);
       if (save.v < 12) calm(save.purse);
       if (save.v < 13) neutral(save.purse);
+      if (save.v < 14) noLoans(save.purse);
     }
     dress(save.purse);
     // The next write replaces a damaged save: keep a copy to look into.

@@ -87,6 +87,41 @@
     return total ? t(days ? 'day.billsIn' : 'home.billsTonight', { days, money: money(total) }) : t('home.noBills');
   };
 
+  // The open loan, for the account book.
+  function lent(p) {
+    const b = p.borrowed;
+    if (!b) return [];
+    const { last, total, parts } = Shop.outlook(b, p.day);
+    return [t('home.lent', { name: t(`lend.name.${b.from}`), money: money(total), n: parts, day: last }), b.debt && p.today.debt && p.money >= 0 && p.money < Shop.early(p, b.owes) ? t('home.lentDebt', { day: Shop.debtDay(p) }) : ''];
+  }
+
+  // What the dialog of a loan shows for an amount, before the player says yes.
+  // {title, lines, rows, amount, less, more, yes, act}. rows: [label, value]. less, more: the amounts next to this one, or null.
+  // yes: the label of the button, null when it is not possible. bad: the last line says why not.
+  const step = (amount, most) => ({ less: amount > Shop.LEND_STEP ? Math.ceil(amount / Shop.LEND_STEP - 1) * Shop.LEND_STEP : null,
+    more: amount < most ? Math.min(most, Math.floor(amount / Shop.LEND_STEP + 1) * Shop.LEND_STEP) : null });
+  function lending(p, from, wish) {
+    const why = Shop.whyNoLoan(p, from), title = t('home.borrow'), words = t(`lend.words.${from}`);
+    if (why) {
+      const n = Math.ceil(Shop.LEND_STEP / Shop.LENDERS.bank.order) - p.good;
+      return { title, lines: [words, t(`lend.why.${why}`, { n })], rows: [], amount: 0, less: null, more: null, yes: null, bad: true };
+    }
+    const most = Shop.lendMost(p, from), amount = Math.max(Shop.LEND_STEP, Math.min(most, wish)), o = Shop.terms(p, from, amount);
+    return { title, amount, ...step(amount, most), lines: [words, t('lend.most', { money: money(most) }), t(`lend.late.${from}`, { money: money(Shop.LENDERS.lender.late) }),
+      p.money < 0 || p.today.debt ? t('home.lentDebt', { day: Shop.debtDay(p) }) : ''].filter(Boolean),
+      rows: [[t('lend.get'), money(amount)], [t('lend.interest'), money(o.interest)], [t('lend.part', { n: o.parts }), money(o.part)],
+        [t('lend.first'), t('lend.day', { day: o.first })], [t('lend.last'), t('lend.day', { day: o.last })], [t('lend.total'), money(o.total)]],
+      yes: t('lend.yes', { money: money(amount) }), act: () => Shop.borrow(p, from, amount) };
+  }
+  function repaying(p, wish) {
+    const b = p.borrowed, amount = Math.min(b.owes, wish), cost = Shop.early(p, amount), rest = b.owes - amount, short = cost - p.money;
+    return { title: t('lend.back', { name: t(`lend.name.${b.from}`) }), amount, ...step(amount, b.owes), all: b.owes, bad: short > 0,
+      lines: [t('lend.backNote'), short > 0 ? t('lend.short', { money: money(short) }) : ''].filter(Boolean),
+      rows: [[t('wallet'), money(p.money)], [t('lend.interest'), money(cost - amount)], [t('lend.pay'), money(cost)], [t('lend.owes'), money(rest)],
+        ...(rest ? [[t('lend.newPart'), money(Shop.outlook({ ...b, owes: rest }, p.day).part)]] : [])],
+      yes: short > 0 ? null : t('lend.give', { money: money(cost) }), act: () => Shop.repay(p, amount) };
+  }
+
   // What is in the room: {id, picture, x, y, w, h, panel, name, ghost}. panel: what a tap opens. ghost: not bought yet, only to show its place.
   // bathing: the player is behind the curtain.
   function things(p, panel, bathing = false) {
@@ -174,12 +209,13 @@
       return { title: t('home.phone'), lines: [t('home.tomorrow', { day: p.day + 1 })],
         faces: Shop.tomorrow(p).map(({ road, who }) => [`${who}cho`, Receivers.RECEIVERS[who].name, t(`road.${road}`)]), buttons: [] };
     },
-    book(p) {
+    book(p, host) {
       const { items } = Shop.bills(p), fight = Shop.fightBill(p);
       return { title: t('home.book'), rows: [[t('wallet'), p.money], ...(fight ? [[t('home.fightBill', { day: fight.day }), -fight.cost]] : []),
         ...Object.entries(items).map(([id, cost]) => [t(`bill.${id}`), -cost])],
         lines: [billLine(p),
-          p.money < 0 ? t('debt', { day: Shop.debtDay(p) }) : p.home.left ? t('home.loan', { n: p.home.left }) : ''].filter(Boolean), buttons: [] };
+          p.money < 0 ? t('debt', { day: Shop.debtDay(p) }) : p.home.left ? t('home.loan', { n: p.home.left }) : '', ...lent(p)].filter(Boolean),
+        buttons: [p.borrowed ? { key: 'repay', label: t('home.repay'), go: host.openLend } : { key: 'borrow', label: t('home.borrow'), go: host.openLend }] };
     },
     calendar(p) {
       return { title: t('home.calendar'), lines: [t('home.week', { day: p.day, week: Math.ceil(p.day / Shop.PRICES.billDays) }), billLine(p)], days: week(p), buttons: [] };
@@ -478,5 +514,5 @@
     };
   }
 
-  return { ROOM, SIZE, PLACES, CHIPS, POSES, SHEET, spot, week, things, panel, create };
+  return { ROOM, SIZE, PLACES, CHIPS, POSES, SHEET, spot, week, things, panel, lending, repaying, create };
 });

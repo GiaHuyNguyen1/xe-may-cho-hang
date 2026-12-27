@@ -297,7 +297,21 @@
   .ask > * > #e-moods { display: block; margin: 0; }
   .ask > * > div { display: flex; gap: 8px; margin-top: 12px; }
   .ask button { flex: 1; }
+  #l-from [aria-pressed=true] { background: #2b2320; color: #fff8ea; }
+  .ask #l-lines { display: block; margin: 0; } #l-lines p { font-size: 15px; line-height: 1.4; }
+  #l-pick { align-items: center; } #l-pick p { flex: 1.4; margin: 0; text-align: center; } #l-pick small { display: block; } #l-amount { font-size: 22px; font-variant-numeric: tabular-nums; }
+  #l-less, #l-more { font-size: 22px; line-height: 1; }
+  #l-rows { margin: 10px 0 0; font-size: 15px; } #l-rows div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px dashed #c9b795; padding: 2px 0; }
+  #l-rows dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
   #g-who button { display: flex; flex-direction: column; align-items: center; gap: 6px; } #g-who img { height: min(200px, 26vh); }
+  #account-open { position: absolute; top: 8px; right: 12px; width: 40px; height: 40px; padding: 0; border-radius: 50%; display: grid; place-items: center; } #account-open[hidden] { display: none; }
+  #account-open svg { width: 24px; height: 24px; fill: currentColor; } #account-open span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #account-open[data-state]::after { content: ''; position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border: 2px solid #2b2320; border-radius: 50%; background: #ffd23f; } #account-open[data-state="yes"]::after { background: #3f9b45; }
+  #account-open:not([hidden]) ~ #status, #account-open:not([hidden]) ~ #hint { padding-right: 52px; }
+  #account header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; } #account header h1 { margin: 0; } #account header button { flex: none; }
+  #account section { outline: none; } #account p { overflow-wrap: anywhere; } #account .link { flex: none; display: inline-block; margin-top: 12px; padding: 6px 0; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; } #account .link + .link { margin-left: 20px; }
+  #account .saves > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; border: 2px solid #2b2320; border-radius: 12px; padding: 10px; } #account .saves button { flex: none; margin-top: auto; padding: 10px 6px; }
+  #r-invite { width: 100%; margin-top: 8px; }
   #newer { flex: 0 0 100%; padding: 8px 12px; font-weight: 700; background: #fff8ea; border: 2px solid #2b2320; border-radius: 10px; }
   /* Phone: small orders side by side and one swipeable row for the goods, so the stack keeps its height. */
   @media (max-width: 600px), (max-height: 500px) {
@@ -394,6 +408,7 @@
 <div id="tray">
   <div id="languages" role="group"><button lang="vi">VI</button><button lang="en">EN</button></div>
   <a id="credits" href="src/art/CREDITS.txt" target="_blank" rel="noopener" data-text="credits"></a>
+  <button id="account-open" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4.5"/><path d="M3.5 21c1-5 4.5-7 8.5-7s7.5 2 8.5 7z"/></svg><span data-text="account.title"></span></button>
   <div id="status"></div>
   <p id="hint"></p>
   <p id="police" role="status"></p>
@@ -420,7 +435,7 @@
       </svg></div>
     <div id="r-home" role="img" hidden></div>
     <div id="r-who" hidden><div id="r-face" class="face"></div><p><b id="r-name"></b><br><span id="r-line"></span></p></div></div>
-  <div><table><tbody id="r-rows"></tbody></table><button id="r-mood" hidden></button><div id="r-buttons"></div></div>
+  <div><table><tbody id="r-rows"></tbody></table><button id="r-mood" hidden></button><button id="r-invite" data-text="account.invite" hidden></button><div id="r-buttons"></div></div>
 </div></div>
 <div id="market" hidden><div id="stall" role="dialog" aria-modal="true" aria-labelledby="m-title">
   <header><h1 id="m-title" data-text="market"></h1><div id="m-status"></div><div id="m-basket" data-n=""></div><button id="m-close" class="main" data-text="market.close"></button></header>
@@ -452,21 +467,35 @@
   <div id="g-who"></div>
   <div><button id="g-cancel" data-text="company.cancel"></button></div>
 </section></div>
+<div id="lend" class="ask" hidden><section role="dialog" aria-modal="true" aria-labelledby="l-title">
+  <h1 id="l-title"></h1>
+  <div id="l-from"><button data-from="bank" data-text="lend.tab.bank"></button><button data-from="lender" data-text="lend.tab.lender"></button></div>
+  <div id="l-lines"></div>
+  <div id="l-pick"><button id="l-less">−</button><p role="status"><small data-text="lend.amount"></small><b id="l-amount"></b></p><button id="l-more">+</button><button id="l-all" data-text="lend.all"></button></div>
+  <dl id="l-rows"></dl>
+  <div><button id="l-no" data-text="lend.no"></button><button id="l-yes" class="main"></button></div>
+</section></div>
 <div id="mood" class="ask" hidden><section role="dialog" aria-modal="true" aria-labelledby="e-title">
   <h1 id="e-title"></h1><meter id="e-bar" min="0" aria-hidden="true"></meter><p id="e-note"></p>
   <div id="e-moods"></div>
   <div><button id="e-close" class="main" data-text="happy.close"></button></div>
 </section></div>
+<div id="account" class="ask" hidden><section role="dialog" aria-modal="true" aria-labelledby="a-title" tabindex="-1"></section></div>
 <div id="who" role="dialog" aria-modal="true" aria-labelledby="w-title" hidden><h1 id="w-title" data-text="rider.title"></h1><p data-text="rider.note"></p><div id="w-riders"></div></div>
-<script src="vendor/planck.min.js?v=7"></script>
-<script src="src/text.js?v=7"></script>
-<script src="src/sim.js?v=7"></script>
-<script src="src/receivers.js?v=7"></script>
-<script src="src/shop.js?v=7"></script>
-<script src="src/save.js?v=7"></script>
-<script src="src/art.js?v=7"></script>
-<script src="src/market.js?v=7"></script>
-<script src="src/home.js?v=7"></script>
-<script src="src/main.js?v=7"></script>
+<script src="vendor/planck.min.js?v=8"></script>
+<script src="src/text.js?v=8"></script>
+<script src="src/sim.js?v=8"></script>
+<script src="src/receivers.js?v=8"></script>
+<script src="src/shop.js?v=8"></script>
+<script src="src/save.js?v=8"></script>
+<script src="src/art.js?v=8"></script>
+<script src="src/market.js?v=8"></script>
+<script src="src/home.js?v=8"></script>
+<script src="src/sync.js?v=8"></script>
+<script src="src/keeper.js?v=8"></script>
+<script src="src/cloud-config.js?v=8"></script>
+<script src="src/cloud.js?v=8"></script>
+<script src="src/account.js?v=8"></script>
+<script src="src/main.js?v=8"></script>
 </body>
 </html>
