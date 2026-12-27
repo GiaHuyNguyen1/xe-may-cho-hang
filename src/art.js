@@ -1,5 +1,5 @@
 // Pictures of the game. Each one is a 3D model rendered once by tools/art; the game only places
-// them. They never decide a collision: the shapes that touch each other are in sim.js.
+// them. Models by others: art/CREDITS.txt. They never decide a collision: the shapes that touch each other are in sim.js.
 (function () {
   'use strict';
   // [x, y, w, h] in metres, y up: where the picture starts from the origin of the body it stands for.
@@ -15,10 +15,31 @@
     // roadside: awning beam from its centre, its post from the top, signs from the ground
     xa: [-1, -0.32, 2.16, 0.72], cot: [-0.12, -3.2, 0.26, 3.2],
     bien: [-0.45, -0.05, 0.94, 2.12], dich: [-0.4, -0.05, 2.2, 3.3],
+    // the end of a road: the place from the left end of its front, the receivers from their feet
+    taphoa: [-0.1, -0.03, 4.8, 3.75], nhatro: [-0.1, -0.03, 4.8, 4.75],
+    chungcu: [-0.1, -0.03, 4.8, 5.3], congtrinh: [-0.1, -0.03, 4.8, 4.75],
+    // the traffic police officer, from the feet
+    canhsat: [-0.68, -0.05, 1.36, 2.1],
+    // the family at home, from the feet: wife, husband, baby, school child, dog and cat
+    vo: [-0.4, -0.05, 0.8, 1.75], chong: [-0.4, -0.05, 0.8, 1.87], be: [-0.35, -0.05, 0.7, 0.75], hocsinh: [-0.35, -0.05, 0.7, 1.3],
+    cho: [-0.4, -0.05, 0.8, 0.77], meo: [-0.38, -0.05, 0.76, 0.57],
     // these two kinds repeat sideways: the road surface and what stands behind it
     duong: [0, -2.4, 6, 2.4],
     pho: [0, 0, 10.8, 7.5], hem: [0, 0, 10.8, 7.5], dong: [0, 0, 10.8, 5.6],
   };
+
+  for (const id of Object.keys(Receivers.RECEIVERS)) for (const mood of Receivers.MOODS) BOX[id + mood] = [-0.68, -0.05, 1.36, 2.1];
+
+  // The rider is drawn over the picture of the vehicle, in layers: see drawRider. Nobody is seen behind the dark windows of the trucks.
+  // from: where the pictures of body and shoes start, from the chassis. head: how far the head is from its place on the motorbike.
+  const RIDERS = { xemay: { from: [-0.22, -0.5], head: [0, 0] }, bagac: { from: [0.03, -0.49], head: [0.25, 0.01] } };
+  const HEAD = [-0.1, 0.7, 0.5, 0.5]; // the head and what is worn on it, the same pictures on every vehicle
+  for (const who of Shop.RIDERS) for (const part of ['dau', 'mu']) BOX[who + part] = HEAD; // mu: the cap of everybody without a helmet
+  for (const kind of ['hat', 'mask']) for (const id of Object.keys(Shop.CLOTHES[kind])) BOX[id] = HEAD;
+  for (const [car, { from }] of Object.entries(RIDERS)) {
+    for (const who of Shop.RIDERS) for (const outfit of Object.keys(Shop.CLOTHES.outfit)) BOX[who + car + outfit] = [...from, 0.92, 1.42];
+    for (const shoes of Object.keys(Shop.CLOTHES.shoes)) BOX[car + shoes] = [...from, 0.5, 0.4];
+  }
 
   // One per road, in the order of LEVELS. haze: light between the street and the road.
   // verge: the strip at the feet of the street, from far to near.
@@ -47,7 +68,21 @@
     ctx.restore();
     return true;
   }
-  addEventListener('load', () => Object.keys(BOX).forEach(get)); // what the first road did not ask for
+  // The player on a vehicle, at the origin of its chassis. look: Shop.look(). All layers at once or, while one is loading, none: then false.
+  function drawRider(ctx, vehicle, { who, outfit, shoes, mask, hat }) {
+    if (!RIDERS[vehicle] || !who) return true;
+    const layers = [who + 'dau', who + vehicle + outfit, vehicle + shoes, ...(mask ? [mask] : []), hat || who + 'mu'];
+    if (!layers.map(get).every(Boolean)) return false;
+    for (const name of layers) {
+      ctx.save();
+      if (BOX[name] === HEAD) ctx.translate(...RIDERS[vehicle].head);
+      draw(ctx, name);
+      ctx.restore();
+    }
+    return true;
+  }
+  // What the first road did not ask for, and the homes: those stand on a panel, not in the world, so they have no box.
+  addEventListener('load', () => [...Object.keys(BOX), ...Object.keys(Shop.HOMES)].forEach(get));
 
-  window.Art = { BOX, LOOKS, url, get, draw };
+  window.Art = { BOX, LOOKS, url, get, draw, drawRider };
 })();

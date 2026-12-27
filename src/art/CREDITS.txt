@@ -1,0 +1,58 @@
+Credits of the pictures
+
+Every picture in this folder was rendered for this game by tools/art. Most of them come only from models written for it. The vehicles, their wheels, the rider and the family also contain the free models below or parts of them. Sources and licences were read on the pages of their makers on 2026-12-26, those of the family on 2026-12-27.
+
+Motorbike: xemay.webp, banh.webp; rider on the motorbike: every picture with xemay in its name
+
+Motopedia, Transitions Lab, CC BY-SA 4.0
+
+- Model: "Step-through underbone 110", https://www.motopedia.org/models/
+- Licence: Creative Commons Attribution-ShareAlike 4.0, https://creativecommons.org/licenses/by-sa/4.0/ (terms of the source: https://www.motopedia.org/terms/)
+- Changes: stretched to the wheelbase of the game, repainted, seat and rear end shortened, wheels made into a picture of their own, cargo rack, mudguard, and lights added.
+- xemay.webp and banh.webp are adapted from that model, so they are under the same licence, CC BY-SA 4.0. The pictures of the rider on the motorbike show no part of it, but were cut out and shaded with it, so they are under the same licence too. No other picture contains parts of it.
+
+Rider, three-wheeler, trucks and family
+
+Models published by Mint (https://mint.gg/free-3d-models) under CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/. No credit is required; this list is here to show where they come from.
+
+- Motorcycle Taxi with Rider, https://mint.gg/free-3d-models/motorcycle-taxi-with-rider
+  Used in: top, arms and hands of the rider: every picture named (nam or nu) + (xemay or bagac) + (vest, nang, bong or baba)
+  Changes: motorbike removed, arms fitted to the handlebar, made narrower for the woman, repainted for each outfit
+- Delivery Rider on Scooter, https://mint.gg/free-3d-models/delivery-rider-on-scooter
+  Used in: legs and shoes of the rider: the same pictures, and (xemay or bagac) + (bot, dep, ung or thethao)
+  Changes: cut out, posed, repainted for each outfit and pair of shoes
+- Truck Driver Character, https://mint.gg/free-3d-models/truck-driver-character
+  Used in: heads and caps (namdau, nudau, nammu, numu), face masks (khauy, khauden, khauhoa)
+  Changes: cut out, repainted; the hair of the woman is new; the masks follow the shape of the face
+- Cargo Motor Tricycle, https://mint.gg/free-3d-models/cargo-motor-tricycle
+  Used in: bagac.webp
+  Changes: front half only, stretched and repainted; bed, frame, axle, mudguards and wheels are new
+- Mini Cargo Truck, https://mint.gg/free-3d-models/mini-cargo-truck
+  Used in: tai.webp
+  Changes: upper half of the cab only; the rest is new
+- Cargo Lorry, https://mint.gg/free-3d-models/cargo-lorry
+  Used in: ben.webp
+  Changes: upper half of the cab only, repainted, new grille; the rest is new
+- Chinese Woman in Casual Clothes, https://mint.gg/free-3d-models/chinese-woman-in-casual-clothes
+  Used in: vo.webp
+  Changes: turned, repainted sweater, skin and shoes
+- Korean Man in Casual Clothes, https://mint.gg/free-3d-models/korean-man-in-casual-clothes
+  Used in: chong.webp
+  Changes: turned, repainted skin and shoes
+- Baby Sitting Up, https://mint.gg/free-3d-models/baby-sitting-up
+  Used in: be.webp
+  Changes: turned, repainted hair and skin
+- Asian Boy, https://mint.gg/free-3d-models/asian-boy
+  Used in: hocsinh.webp
+  Changes: turned, shirt repainted white with the straps of the bag, repainted skin
+- School Backpack, https://mint.gg/free-3d-models/school-backpack
+  Used in: hocsinh.webp
+  Changes: made smaller and flatter, placed on the back of the child
+- Basenji Dog, https://mint.gg/free-3d-models/basenji-dog
+  Used in: cho.webp
+  Changes: turned
+- American Shorthair Cat, https://mint.gg/free-3d-models/american-shorthair-cat
+  Used in: meo.webp
+  Changes: turned
+
+lop.webp (wheel of the three-wheeler and the trucks) and the helmets (mutot.webp, mudo.webp, musen.webp, muvang.webp) were made for this game.

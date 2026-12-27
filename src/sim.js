@@ -1,9 +1,9 @@
 // Game rules and physics, no drawing. Runs in the browser and in Node (test/).
 // Units: metres, kilograms, seconds. Money is in thousands of VND.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../vendor/planck.min.js'));
-  else root.Sim = factory(root.planck);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (pl) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../vendor/planck.min.js'), require('./text.js'));
+  else root.Sim = factory(root.planck, root.Texts);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (pl, Texts) {
   'use strict';
   const Vec2 = pl.Vec2;
   const DT = 1 / 60;
@@ -14,10 +14,14 @@
     throttleRamp: 0.35,     // s from no gas to full gas
     suspensionDamping: 0.6,
     cargoFriction: 0.85,
-    flipAngle: 1.25,        // rad: past this the bike has tipped over
+    // rad: past this the bike has tipped over. A motorbike that rears up comes to rest on its tail at 1.2 to
+    // 1.35, so it must be well below that; the steepest hill is about 0.3.
+    flipAngle: 1,
     settleTime: 1.6,        // s after the finish line before counting
     tipRate: 0.3,           // on-time tip, share of the delivered value
     earlyTipRate: 0.5,      // the same when the trip beats the level's `early` time
+    dropRate: 0.5,          // penalty for a loaded item that does not arrive, share of its value
+    lateRate: 0.2,          // penalty for a late trip, share of the delivered value
     pushSpeed: 2.5,         // m/s: out of fuel, the rider pushes the bike
     tiring: 0.012,          // energy (0 to 1) lost per second on the road
     tiredBelow: 0.3,        // energy under which the rider brakes and rides worse
@@ -38,41 +42,53 @@
     // fray one after the other.
     strapSafeSpeed: 20 / 3.6, // m/s
     strapWear: 0.8,         // per m/s above the safe speed and per metre of bump height
+    // Traffic police. Who meets them and what it costs is decided in shop.js.
+    checkTime: 15,          // s on the clock of the trip that a check with a fine takes
+    checkStand: 4,          // s the player really stands there
+    checkBrake: 2.5,        // m/s²: how the vehicle slows down for the officer, soft enough for the goods
+    checkSignal: 8,         // m: the officer signals at least this far ahead
   };
 
   const CAT = { GROUND: 1, BIKE: 2, WHEEL: 4, CARGO: 8, FALLEN: 16, GATE: 32 };
   const START_X = 4;
   const NUDGE = 0.18;         // m
 
+  // Vehicles, goods and roads get their `name` from text.js, see addNames below.
   // Positions are local to the chassis body, whose origin is 0.6 m above the road.
   // rack: where cargo goes, `rear` and `front` are the heights of its end walls.
   // rider: the box the cargo can hit, a person or a cab.
   // loads: how many times the cargo list of a road is offered. fuelBurn: litres per second
   // at full gas. torque and brake: N·m, brake is per wheel.
+  // limit: a load is bulky when it is higher than `top` above the road, or reaches more than `behind` past the rear
+  // end of the rack. Next to the real law: docs/game-rules.md, #10.
   const VEHICLES = {
     xemay: {
-      name: 'Xe máy', maxSpeed: 9.5, torque: 260, brake: 150, hz: 7, tank: 4, fuelBurn: 0.06, loads: 1,
+      maxSpeed: 9.5, torque: 260, brake: 150, hz: 7, tank: 4, fuelBurn: 0.06, loads: 1,
+      limit: { top: 2, behind: 0.5 },
       frame: { x: 0.05, hw: 0.75, hh: 0.1, density: 330 },
       rack: { x: -0.66, half: 0.66, top: 0.28, rear: 0.16, front: 0 },
       rider: { x: 0.17, y: 0.63, hw: 0.14, hh: 0.4, density: 220 },
       wheels: { r: 0.3, rear: -0.85, front: 0.9, density: 40 },
     },
     bagac: {
-      name: 'Xe ba gác', maxSpeed: 9, torque: 520, brake: 300, hz: 6, tank: 7, fuelBurn: 0.1, loads: 2,
+      maxSpeed: 9, torque: 520, brake: 300, hz: 6, tank: 7, fuelBurn: 0.1, loads: 2,
+      limit: { top: 2.4, behind: 0.5 },
       frame: { x: 0, hw: 1.1, hh: 0.1, density: 480 },
       rack: { x: -0.95, half: 1.1, top: 0.3, rear: 0.24, front: 0.24 },
       rider: { x: 0.42, y: 0.65, hw: 0.14, hh: 0.4, density: 220 },
       wheels: { r: 0.3, rear: -1.2, front: 1.2, density: 60 },
     },
     tai: {
-      name: 'Xe tải', maxSpeed: 10.5, torque: 2300, brake: 1200, hz: 4.5, tank: 20, fuelBurn: 0.28, loads: 3,
+      maxSpeed: 10.5, torque: 2300, brake: 1200, hz: 4.5, tank: 20, fuelBurn: 0.28, loads: 3,
+      limit: { top: 2.8, behind: 0.4 },
       frame: { x: 0.1, hw: 2, hh: 0.12, density: 700 },
       rack: { x: -0.65, half: 1.5, top: 0.4, rear: 0.4, front: 0.4 },
       rider: { x: 1.5, y: 0.8, hw: 0.55, hh: 0.68, density: 120 },
       wheels: { r: 0.42, rear: -1.3, front: 1.6, density: 80 },
     },
     ben: {
-      name: 'Xe ben', maxSpeed: 9.5, torque: 4200, brake: 2300, hz: 4, tank: 30, fuelBurn: 0.42, loads: 4,
+      maxSpeed: 9.5, torque: 4200, brake: 2300, hz: 4, tank: 30, fuelBurn: 0.42, loads: 4,
+      limit: { top: 2.8, behind: 0.5 },
       frame: { x: 0.1, hw: 2.3, hh: 0.15, density: 1000 },
       rack: { x: -0.7, half: 1.8, top: 0.5, rear: 0.8, front: 0.8 },
       rider: { x: 1.75, y: 0.9, hw: 0.6, hh: 0.75, density: 150 },
@@ -82,26 +98,28 @@
   const RACK = VEHICLES.xemay.rack, RIDER = VEHICLES.xemay.rider;
 
   // What the bike and the rider start a trip with. The market changes it (shop.js).
-  // No fuel given means a full tank.
-  const KIT = { vehicle: 'xemay', straps: 0, fuel: null, energy: 1, water: 0, engine: false, shocks: false, brakes: false };
+  // No fuel given means a full tank. rate: what the order pays, as a share of the price list in ITEMS.
+  // clock: seconds the customer already waited, from a trip with the same order that was stopped halfway.
+  const KIT = { rate: 1, clock: 0, vehicle: 'xemay', straps: 0, fuel: null, energy: 1, water: 0, engine: false, shocks: false, brakes: false };
 
   const ITEMS = {
-    mi:   { name: 'Thùng mì',   w: 0.45, h: 0.32, mass: 7,  price: 40,  color: '#e4572e' },
-    gao:  { name: 'Bao gạo',    w: 0.75, h: 0.26, mass: 25, price: 60,  color: '#efe3c2' },
-    ga:   { name: 'Lồng gà',    w: 0.5,  h: 0.45, mass: 6,  price: 70,  color: '#c98b3c' },
-    gas:  { name: 'Bình gas',   r: 0.2,           mass: 14, price: 90,  color: '#3a7bd5' },
-    mai:  { name: 'Chậu mai',   w: 0.35, h: 0.75, mass: 12, price: 110, color: '#f2c12e' },
-    nem:  { name: 'Tấm nệm',    w: 1.4,  h: 0.2,  mass: 9,  price: 120, color: '#8fc1e3' },
-    tu:   { name: 'Tủ lạnh',    w: 0.55, h: 1.05, mass: 30, price: 200, color: '#d9dee2' },
-    xi:   { name: 'Bao xi măng', w: 0.7, h: 0.22, mass: 50, price: 90,  color: '#b8b2a7' },
-    go:   { name: 'Bó gỗ',      w: 1.2,  h: 0.28, mass: 35, price: 150, color: '#a9713f' },
+    mi:   { w: 0.45, h: 0.32, mass: 7,  price: 40,  color: '#e4572e' },
+    gao:  { w: 0.75, h: 0.26, mass: 25, price: 60,  color: '#efe3c2' },
+    ga:   { w: 0.5,  h: 0.45, mass: 6,  price: 70,  color: '#c98b3c' },
+    gas:  { r: 0.2,           mass: 14, price: 90,  color: '#3a7bd5' },
+    mai:  { w: 0.35, h: 0.75, mass: 12, price: 110, color: '#f2c12e' },
+    nem:  { w: 1.4,  h: 0.2,  mass: 9,  price: 120, color: '#8fc1e3' },
+    tu:   { w: 0.55, h: 1.05, mass: 30, price: 200, color: '#d9dee2' },
+    xi:   { w: 0.7,  h: 0.22, mass: 50, price: 90,  color: '#b8b2a7' },
+    go:   { w: 1.2,  h: 0.28, mass: 35, price: 150, color: '#a9713f' },
   };
 
   // Road features: x is where it starts, measured from the start line.
   // cars: the vehicles that fit the road, all of them when missing.
+  // check: where a vehicle stops for the police, a flat place between the features.
   const LEVELS = [
     {
-      name: 'Chợ về hẻm', length: 110, limit: 19, early: 14, straps: 1, cars: ['xemay', 'bagac'],
+      length: 110, limit: 19, early: 14, straps: 1, check: 49, cars: ['xemay', 'bagac'],
       cargo: ['gao', 'mi', 'mi', 'ga', 'gas', 'mai'],
       road: [
         { type: 'bump', x: 22, w: 1.2, h: 0.1 },
@@ -112,7 +130,7 @@
       ],
     },
     {
-      name: 'Hẻm mái thấp', length: 140, limit: 26, early: 17.5, straps: 1, cars: ['xemay', 'bagac'],
+      length: 140, limit: 26, early: 17.5, straps: 1, check: 76, cars: ['xemay', 'bagac'],
       cargo: ['gao', 'gao', 'mi', 'mi', 'ga', 'nem', 'tu', 'mai'],
       road: [
         { type: 'hole', x: 20, w: 1.2, h: 0.14 },
@@ -126,7 +144,7 @@
       ],
     },
     {
-      name: 'Qua cầu giờ cao điểm', length: 185, limit: 34, early: 22.5, straps: 2,
+      length: 185, limit: 34, early: 22.5, straps: 2, check: 103,
       cargo: ['tu', 'tu', 'nem', 'gao', 'gas', 'gas', 'mai', 'ga', 'mi', 'mi'],
       road: [
         { type: 'bump', x: 18, w: 1.2, h: 0.14 },
@@ -140,7 +158,7 @@
       ],
     },
     {
-      name: 'Quốc lộ ra ngoại ô', length: 260, limit: 46, early: 31, straps: 2,
+      length: 260, limit: 46, early: 31, straps: 2, check: 110,
       cargo: ['tu', 'nem', 'go', 'go', 'xi', 'xi', 'xi', 'gao', 'gas', 'mai', 'mi', 'mi'],
       road: [
         { type: 'hole', x: 24, w: 1.4, h: 0.18 },
@@ -174,6 +192,10 @@
     return gates.length ? Math.min(...gates) : null;
   }
 
+  Texts.addNames(VEHICLES, 'car');
+  Texts.addNames(ITEMS, 'item');
+  Texts.addNames(LEVELS, 'road');
+
   function shapeOf(def) {
     return def.r ? pl.Circle(def.r) : pl.Box(def.w / 2, def.h / 2);
   }
@@ -189,16 +211,20 @@
       this.snapped = 0;         // straps broken on this trip
       this.finishX = START_X + this.level.length;
       this.phase = 'load';      // load → drive → settle → done
-      this.time = 0;            // driving time
+      this.time = this.kit.clock; // driving time
       this.arriveTime = null;
       this.flipped = false;
       this.throttle = 0;
       this.settle = 0;
       this.flipTime = 0;
+      this.crashSpeed = 0;      // m/s: the speed before the vehicle began to tip over, for the hospital bill
+      // The police check of this trip, null without one: where, how far it has come (ahead → signal → standing → done),
+      // and whether it ended with a fine.
+      this.check = null;
       this.passed = new Set();  // bumps and holes the rear wheel has crossed
       this.events = [];         // read and cleared by the screen
       const offered = Array(this.car.loads).fill(this.level.cargo).flat();
-      this.cargo = offered.map((type, id) => ({ id, type, def: ITEMS[type], body: null, fallen: false, strap: null, wear: 0 }));
+      this.cargo = offered.map((type, id) => ({ id, type, def: ITEMS[type], price: Math.round(ITEMS[type].price * this.kit.rate), body: null, fallen: false, strap: null, wear: 0, size: null, seen: null }));
       this.landed = new Set();
 
       this.world = pl.World({ gravity: Vec2(0, -TUNE.gravity) });
@@ -416,8 +442,80 @@
     start() {
       if (this.phase !== 'load') return null;
       const stack = this.snapshot();
+      const goods = this.onBike();
+      for (const item of goods) item.size = this.reach(item);
       this.phase = 'drive';
+      for (const item of goods) item.seen = this.reach(item);
       return stack;
+    }
+
+    // ---- the size of the load, and the police ----
+    // How high an item reaches, and how far behind the end of the rack. Before the start as it is seen from the side of
+    // the road: a heavy load presses the vehicle down. On the way as seen from the vehicle, so hills do not count.
+    reach({ def, body }) {
+      const { rack } = this.car, end = { x: rack.x - rack.half, y: 0 }, still = this.phase === 'load';
+      const p = still ? body.getPosition() : this.chassis.getLocalPoint(body.getPosition());
+      const from = still ? this.chassis.getWorldPoint(end).x : end.x, a = body.getAngle() - (still ? 0 : this.chassis.getAngle());
+      const c = Math.abs(Math.cos(a)) / 2, s = Math.abs(Math.sin(a)) / 2;
+      return { top: p.y + (def.r || def.w * s + def.h * c), behind: from - p.x + (def.r || def.w * c + def.h * s) };
+    }
+
+    // The load that is still on the vehicle, in whole centimetres above the road and behind the rack. On the way it is
+    // the size from the start, less what has slipped since. Goods that jump on a bump do not make it bigger.
+    loadSize() {
+      const size = { top: 0, behind: 0 };
+      for (const item of this.onBike()) {
+        const now = this.reach(item), { size: first, seen } = item;
+        for (const k of ['top', 'behind']) size[k] = Math.max(size[k], first ? first[k] - Math.max(0, seen[k] - now[k]) : now[k]);
+      }
+      for (const k of ['top', 'behind']) size[k] = Math.round(size[k] * 100) / 100;
+      return size;
+    }
+
+    // Metres the load is over the limit of the vehicle, 0 within it.
+    bulky() {
+      const { top, behind } = this.loadSize(), { limit } = this.car;
+      return Math.max(0, Math.round(Math.max(top - limit.top, behind - limit.behind) * 100) / 100);
+    }
+
+    // The police wait on this trip.
+    meetCheck() { this.check = { x: START_X + this.level.check, state: 'ahead', fined: false, speed: 0, stand: 0 }; }
+    checking() { return this.phase === 'drive' && !!this.check && (this.check.state === 'signal' || this.check.state === 'standing'); }
+
+    // The officer has signalled: the vehicle slows down and stops in front of them, whatever the player holds.
+    pullOver() {
+      const { check, car } = this, left = check.x - this.chassis.getPosition().x;
+      this.throttle = 0;
+      // Slower than a walk, or standing: roll on to the officer.
+      if (check.speed < TUNE.pushSpeed) check.speed = Math.min(TUNE.pushSpeed, check.speed + 1.5 * DT);
+      const speed = left > 0.1 ? Math.min(check.speed, Math.sqrt(2 * TUNE.checkBrake * left)) : 0;
+      for (const w of [this.rear, this.front]) {
+        w.joint.enableMotor(true);
+        w.joint.setMotorSpeed(-speed / car.wheels.r);
+        w.joint.setMaxMotorTorque(car.brake);
+      }
+    }
+
+    watchCheck() {
+      const { check } = this;
+      if (!check || check.state === 'done' || this.tipping()) return;
+      const left = check.x - this.chassis.getPosition().x, v = this.speed();
+      if (check.state === 'standing') {
+        if ((check.stand += DT) < TUNE.checkStand) return;
+        check.state = 'done';
+        this.events.push({ type: 'released' });
+      } else if (left > Math.max(TUNE.checkSignal, v * v / (2 * TUNE.checkBrake) + 1)) return;
+      else if (!this.bulky()) { // what made it bulky fell off on the way
+        check.state = 'done';
+        this.events.push({ type: 'waved' });
+      } else if (check.state === 'ahead') {
+        Object.assign(check, { state: 'signal', speed: v });
+        this.events.push({ type: 'signal' });
+      } else if (left < 1 && v < 0.2) {
+        Object.assign(check, { state: 'standing', fined: true });
+        this.time += TUNE.checkTime;
+        this.events.push({ type: 'fined', size: this.loadSize() });
+      }
     }
 
     // ---- driving ----
@@ -469,7 +567,12 @@
     step(input) {
       if (this.phase === 'done') return;
       const gas = !!(input && input.gas), brake = !!(input && input.brake);
-      if (this.phase === 'drive') { this.time += DT; this.drive(gas, brake ? 1 : 0); this.spend(); }
+      // In front of the officer the clock stands still: the check has its own time.
+      if (this.phase === 'drive' && !(this.checking() && this.check.state === 'standing')) {
+        this.time += DT;
+        if (this.checking()) this.pullOver(); else this.drive(gas, brake ? 1 : 0);
+        this.spend();
+      }
       else this.drive(false, this.phase === 'settle' ? 0.6 : 1);
 
       this.pullStraps();
@@ -480,7 +583,9 @@
 
       if (this.phase === 'load') return;
       this.frayStraps();
-      this.flipTime = Math.abs(this.chassis.getAngle()) > TUNE.flipAngle ? this.flipTime + DT : 0;
+      const lean = Math.abs(this.chassis.getAngle());
+      if (lean < TUNE.flipAngle / 2) this.crashSpeed = this.speed();
+      this.flipTime = lean > TUNE.flipAngle ? this.flipTime + DT : 0;
       if (this.flipTime > 0.4) {
         this.flipped = true;
         this.phase = 'done';
@@ -489,7 +594,7 @@
         this.phase = 'settle';
       } else if (this.phase === 'settle' && (this.settle += DT) >= TUNE.settleTime) {
         this.phase = 'done';
-      }
+      } else if (this.phase === 'drive') this.watchCheck();
     }
 
     touchGround(item) {
@@ -506,17 +611,36 @@
 
     onBike() { return this.cargo.filter((i) => i.body && !i.fallen); }
 
-    value() { return this.onBike().reduce((s, i) => s + i.def.price, 0); }
+    value() { return this.onBike().reduce((s, i) => s + i.price, 0); }
 
+    // Nothing the player does can save the trip any more: it arrived, lies on its side or lost everything.
+    over() {
+      return this.phase === 'settle' || this.phase === 'done' || this.tipping()
+        || (this.phase === 'drive' && this.cargo.some((i) => i.fallen) && !this.onBike().length);
+    }
+    tipping() { return (this.phase === 'drive' || this.phase === 'settle') && this.flipTime > 0; }
+
+    rearedUp() { return this.chassis.getAngle() > 0; }
+
+    // Ends a trip that lost everything on the way: no need to drive the rest of the road.
+    stop() { if (this.phase === 'drive' && this.over() && !this.tipping()) this.phase = 'done'; }
+
+    // The pay of the trip. `total` is below zero when the penalties are more than the pay.
     result() {
-      const base = this.flipped ? 0 : this.value();
-      const onTime = !this.flipped && this.arriveTime !== null && this.arriveTime <= this.level.limit;
+      const loaded = this.cargo.filter((i) => i.body);
+      const flipped = this.flipped || this.tipping();
+      const base = flipped ? 0 : this.value(); // tipped over: nothing arrived
+      const dropped = loaded.reduce((s, i) => s + i.price, 0) - base;
+      const onTime = !flipped && this.arriveTime !== null && this.arriveTime <= this.level.limit;
       const early = onTime && this.arriveTime <= this.level.early;
       const tip = Math.round(base * (early ? TUNE.earlyTipRate : onTime ? TUNE.tipRate : 0));
+      const dropFee = Math.round(dropped * TUNE.dropRate);
+      const lateFee = onTime ? 0 : Math.round(base * TUNE.lateRate);
       return {
-        flipped: this.flipped, onTime, early, base, tip, total: base + tip, time: this.arriveTime,
-        delivered: this.flipped ? 0 : this.onBike().length,
-        loaded: this.cargo.filter((i) => i.body).length,
+        flipped, onTime, early, base, tip, dropFee, lateFee,
+        total: base + tip - dropFee - lateFee, time: this.arriveTime,
+        delivered: flipped ? 0 : this.onBike().length,
+        loaded: loaded.length,
       };
     }
   }

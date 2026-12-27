@@ -18,11 +18,20 @@
   .main:hover { background: #cf4822; }
   .on { background: #2b2320; color: #fff8ea; }
   .on:hover { background: #2b2320; }
+  kbd { font: inherit; }
   [hidden] { display: none !important; }
   #top { position: fixed; top: 12px; left: 12px; right: 12px; display: flex; gap: 8px; flex-wrap: wrap;
     align-items: center; pointer-events: none; }
   #top > * { pointer-events: auto; }
-  #levels { display: flex; gap: 6px; flex-wrap: wrap; }
+  #orders { display: flex; gap: 8px; }
+  #orders button { flex: 1 1 0; max-width: 250px; min-width: 0; display: grid; grid-template-columns: auto 1fr; gap: 0 10px; align-content: start;
+    text-align: left; line-height: 1.25; padding: 8px 10px; }
+  #orders button > * { grid-column: 2; }
+  #orders .face { grid-column: 1; grid-row: 1 / span 3; width: 58px; height: 58px; }
+  #orders strong { font-variant-numeric: tabular-nums; }
+  #orders q { grid-column: 1 / -1; margin-top: 4px; font-size: 14px; }
+  #orders button:disabled { opacity: .75; background: #e6d9c2; }
+  .face { flex: none; border-radius: 10px; border: 2px solid #2b2320; background: #f6d9a4 50% 12% / 135% auto no-repeat; }
   #hud { white-space: pre-line; font-weight: 700; font-variant-numeric: tabular-nums; background: #fff8ea; border: 2px solid #2b2320;
     border-radius: 10px; padding: 8px 12px; }
   #top #map { pointer-events: none; margin: 0 0 0 auto; width: 280px; background: #fff8ea; border: 2px solid #2b2320;
@@ -31,9 +40,17 @@
   #map figcaption { display: flex; gap: 0 12px; flex-wrap: wrap; font-size: 13px; }
   #tray { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px; background: #fff8ea;
     border-top: 2px solid #2b2320; }
+  /* A tab on the tray, below the wheels of the vehicle. */
+  #credits { position: absolute; left: 0; bottom: 100%; padding: 8px 12px; color: #fff; font-size: 12px; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+  #languages { position: absolute; right: 12px; bottom: 100%; display: flex; }
+  #languages button { padding: 6px 10px; font-size: 14px; font-weight: 700; }
+  #languages button:first-child { border-radius: 10px 0 0 0; border-right: 0; }
+  #languages button:last-child { border-radius: 0 10px 0 0; }
   #status, #m-status { display: flex; gap: 4px 14px; flex-wrap: wrap; font-weight: 700; margin-bottom: 8px; }
   .bad { color: #b3170f; }
-  #hint { margin: 0 0 8px; }
+  #hint { margin: 0 0 4px; }
+  #police { margin: 0 0 8px; font-weight: 600; color: #1d4e9e; }
+  #police.bulky { color: #c81e1e; }
   #items, #actions { display: flex; gap: 8px; flex-wrap: wrap; }
   #actions { margin-top: 10px; }
   #items button { text-align: left; line-height: 1.25; padding-left: 62px; background-repeat: no-repeat;
@@ -44,6 +61,10 @@
   #result { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(43,35,32,.45); padding: 16px; }
   #card { max-height: 100%; overflow: auto; background: #fff8ea; border: 2px solid #2b2320; border-radius: 16px; padding: 22px; width: min(400px, 100%); }
   #card h1 { margin: 0 0 8px; font-size: 26px; }
+  #r-who:not([hidden]) { display: flex; align-items: center; gap: 12px; margin: 10px 0; } #r-who p { margin: 0; }
+  #r-face { width: 84px; height: 84px; border-radius: 14px; }
+  #r-home { height: 170px; margin: 10px 0; border-radius: 14px; border: 2px solid #2b2320; background: #b5d6df 50% 100% / contain no-repeat; }
+  #r-player { position: static; touch-action: auto; }
   #card table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; }
   #card td { padding: 5px 0; } #card td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
   #card tr:last-child { font-weight: 700; border-top: 2px solid #2b2320; }
@@ -60,56 +81,109 @@
   .row p { flex: 1; margin: 0; font-weight: 700; }
   .row small { display: block; font-weight: 400; }
   .row button { flex: none; min-width: 84px; font-variant-numeric: tabular-nums; }
+  #stall h3 { margin: 14px 0 6px; font-size: 16px; }
+  .clothes { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  .clothes div { display: flex; flex-direction: column; gap: 6px; }
+  .clothes p { margin: 0; flex: 1; }
+  .clothes canvas { position: static; width: 100%; height: 150px; object-fit: contain; touch-action: auto; border-radius: 10px; background: #f1e3c8; }
+  #who { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; background: #f6d9a8; }
+  #who h1, #who p { margin: 0; text-align: center; }
+  #w-riders { display: flex; justify-content: center; gap: 12px; width: 100%; height: min(420px, 60vh); margin-top: 8px; }
+  #w-riders button { flex: 0 1 340px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 20px; }
+  #w-riders canvas { position: static; flex: 1; min-height: 0; touch-action: auto; }
+  .ask { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(43,35,32,.45); padding: 16px; }
+  .ask > * { max-height: 100%; overflow: auto; background: #fff8ea; border: 2px solid #2b2320; border-radius: 16px; padding: 20px; width: min(400px, 100%); }
+  .ask h1 { margin: 0 0 8px; font-size: 26px; }
+  .ask p { margin: 6px 0; }
+  .ask input { width: 100%; font: inherit; font-size: 18px; color: inherit; background: #fff; border: 2px solid #2b2320; border-radius: 10px; padding: 8px 12px; margin-top: 4px; }
+  .ask input:focus-visible { outline: 3px solid #1c6dd0; outline-offset: 2px; }
+  .ask > * > div { display: flex; gap: 8px; margin-top: 12px; }
+  .ask button { flex: 1; }
+  #g-who button { display: flex; flex-direction: column; align-items: center; gap: 6px; } #g-who img { height: min(200px, 26vh); }
+  .row .need { font-weight: 600; }
   #newer { flex: 0 0 100%; padding: 8px 12px; font-weight: 700; background: #fff8ea; border: 2px solid #2b2320; border-radius: 10px; }
-  /* Phone: one swipeable row each for roads and goods, so the stack keeps its height. */
+  /* Phone: small orders side by side and one swipeable row for the goods, so the stack keeps its height. */
   @media (max-width: 600px), (max-height: 500px) {
     body { font-size: 14px; }
     #tray { padding: 8px 12px; }
-    #levels, #items { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-    #levels { max-width: 100%; }
-    #levels button, #items button { flex: none; }
+    #items { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    #items button { flex: none; }
+    #orders { gap: 6px; }
+    #orders button { padding: 6px; gap: 0 6px; font-size: 13px; max-width: 170px; }
+    #orders .face { width: 34px; height: 34px; grid-row: 1; }
+    #orders b { align-self: center; }
+    #orders span:not(.face), #orders strong { grid-column: 1 / -1; }
+    #orders q { display: none; }
+    kbd { display: none; }
     #actions { gap: 6px; margin-top: 8px; }
     #actions button { padding: 8px 10px; }
   }
-  @media (max-width: 600px) { #top #map { width: 100%; } }
+  @media (max-width: 600px) { #top #map, #orders { width: 100%; } }
+  /* Phone on its side: words left, money and buttons right. */
+  @media (max-height: 500px) and (min-width: 560px) {
+    #hint, #police { display: inline; font-size: 13px; } /* one line, so the vehicle stays large */
+    #items { margin-top: 6px; }
+    #orders { max-width: calc(100% - 288px); } /* the map keeps its place beside four long orders */
+    #result { padding: 8px; }
+    #card { width: min(760px, 100%); padding: 14px 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; align-items: center; }
+    #card h1 { font-size: 22px; }
+    #card table { margin: 0 0 8px; }
+    #r-home { height: 110px; margin: 8px 0; }
+  }
 </style>
 </head>
 <body>
+<!-- The words come from src/text.js: main.js fills every data-text, with the key of data-hotkey behind it. -->
 <canvas id="c"></canvas>
 <div id="top">
-  <div id="newer" role="alert" hidden>Tiến độ của bạn thuộc bản game mới hơn trang này. Chơi bây giờ sẽ không được lưu.
-    <button id="reload" class="main">Tải lại trang</button></div><div id="levels"></div><div id="hud" hidden></div><button id="retry" hidden>Chạy lại (R)</button><button id="drink" hidden></button>
+  <div id="newer" role="alert" hidden><span data-text="newer"></span>
+    <button id="reload" class="main" data-text="reload"></button></div><div id="orders"></div><div id="hud" hidden></div><button id="retry" data-text="retry" data-hotkey="R" hidden></button><button id="drink" hidden></button>
   <figure id="map"><canvas id="route" role="img"></canvas><figcaption id="legend"></figcaption></figure></div>
 <div id="tray">
+  <div id="languages" role="group"><button lang="vi">VI</button><button lang="en">EN</button></div>
+  <a id="credits" href="src/art/CREDITS.txt" target="_blank" rel="noopener" data-text="credits"></a>
   <div id="status"></div>
   <p id="hint"></p>
+  <p id="police" role="status"></p>
   <div id="items"></div>
   <div id="actions">
-    <button id="rotate">Xoay món hàng (R)</button>
-    <button id="strap">Buộc dây (B)</button>
-    <button id="clear">Dỡ hết</button>
-    <button id="market-open">Đi chợ (M)</button>
-    <button id="go" class="main">Lên đường (Enter)</button>
+    <button id="rotate" data-text="rotate" data-hotkey="R"></button>
+    <button id="strap" data-text="strap" data-hotkey="B"></button>
+    <button id="clear" data-text="clear"></button>
+    <button id="market-open" data-text="market" data-hotkey="M"></button>
+    <button id="go-home" data-text="home"></button>
+    <button id="go" class="main" data-text="go" data-hotkey="Enter"></button>
   </div>
 </div>
 <div id="keys" hidden></div>
-<div id="result" hidden><div id="card" role="dialog" aria-labelledby="r-title">
-  <h1 id="r-title"></h1><p id="r-note"></p><table><tbody id="r-rows"></tbody></table>
-  <button id="again" class="main">Chạy tiếp với cách xếp này</button>
-  <button id="r-market">Đi chợ</button>
-  <button id="repack">Xếp lại hàng</button>
-  <button id="next">Sang tuyến tiếp theo</button>
-  <button id="restart" class="main">Làm lại từ đầu</button>
+<div id="result" hidden><div id="card" role="dialog" aria-modal="true" aria-labelledby="r-title">
+  <div><h1 id="r-title"></h1><p id="r-note"></p><div id="r-home" role="img" hidden><canvas id="r-player" hidden></canvas></div>
+    <div id="r-who" hidden><div id="r-face" class="face"></div><p><b id="r-name"></b><br><span id="r-line"></span></p></div></div>
+  <div><table><tbody id="r-rows"></tbody></table><div id="r-buttons"></div></div>
 </div></div>
 <div id="market" hidden><div id="stall" role="dialog" aria-modal="true" aria-labelledby="m-title">
-  <header><div id="m-top"><h1 id="m-title">Đi chợ</h1><button id="m-close" class="main">Xong</button></div><div id="m-status"></div></header>
+  <header><div id="m-top"><h1 id="m-title" data-text="market"></h1><button id="m-close" class="main" data-text="market.close"></button></div><div id="m-status"></div></header>
   <div id="goods"></div>
 </div></div>
-<script src="vendor/planck.min.js"></script>
-<script src="src/sim.js"></script>
-<script src="src/shop.js"></script>
-<script src="src/save.js"></script>
-<script src="src/art.js"></script>
-<script src="src/main.js"></script>
+<div id="company" class="ask" hidden><form role="dialog" aria-modal="true" aria-labelledby="f-title" novalidate>
+  <h1 id="f-title" data-text="company.new"></h1>
+  <label for="f-name"><b data-text="company.name"></b></label><input id="f-name" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-describedby="f-note f-error">
+  <p id="f-note"></p><p id="f-error" class="bad" role="alert" hidden></p>
+  <div><button type="button" id="f-cancel" data-text="company.cancel"></button><button id="f-open" class="main"></button></div>
+</form></div>
+<div id="wedding" class="ask" hidden><section role="dialog" aria-modal="true" aria-labelledby="g-title">
+  <h1 id="g-title" data-text="wedding.title"></h1><p id="g-note"></p>
+  <div id="g-who"></div>
+  <div><button id="g-cancel" data-text="company.cancel"></button></div>
+</section></div>
+<div id="who" role="dialog" aria-modal="true" aria-labelledby="w-title" hidden><h1 id="w-title" data-text="rider.title"></h1><p data-text="rider.note"></p><div id="w-riders"></div></div>
+<script src="vendor/planck.min.js?v=2"></script>
+<script src="src/text.js?v=2"></script>
+<script src="src/sim.js?v=2"></script>
+<script src="src/receivers.js?v=2"></script>
+<script src="src/shop.js?v=2"></script>
+<script src="src/save.js?v=2"></script>
+<script src="src/art.js?v=2"></script>
+<script src="src/main.js?v=2"></script>
 </body>
 </html>

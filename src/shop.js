@@ -1,11 +1,13 @@
-// The money side of the game: wallet, market, vehicles, workers and weekly bills. No drawing.
-// Runs in the browser and in Node (test/). Money is in thousands of VND. One trip is one day.
+// The money side of the game: wallet, orders of the day, market, vehicles, workers, company, homes and weekly bills. No drawing.
+// Runs in the browser and in Node (test/). Money is in thousands of VND.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./sim.js'));
-  else root.Shop = factory(root.Sim);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (S) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./sim.js'), require('./receivers.js'), require('./text.js'));
+  else root.Shop = factory(root.Sim, root.Receivers, root.Texts);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (S, R, Texts) {
   'use strict';
-  const { VEHICLES } = S;
+  const { VEHICLES, LEVELS } = S;
+  const { BY_ROAD, RECEIVERS } = R;
+  const { t, one, percent, money, addNames } = Texts;
 
   // Every price is here.
   const PRICES = {
@@ -13,57 +15,351 @@
     fuel: 25,             // per litre
     strap: 30, maxStraps: 2,
     water: 10, maxWater: 3,
-    food: 25,
+    food: 25,             // a ready meal, eaten at once
+    ingredients: 5, eater: 10, maxIngredients: 3, // for one meal cooked at home, and for each one who eats besides the player
+    helmet: 150,          // once, halves every hospital bill
+    hospital: { slow: 100, fast: 200 }, // after a crash at walking pace and at full speed
+    repair: 50,           // after a crash, times the tuning factor of the vehicle
     tuning: { engine: 600, shocks: 500, brakes: 350 }, // for the motorbike, others cost more
     wage: 90,             // per worker and day
     billDays: 7,
-    rent: 500,
-    school: 300, schoolRise: 100, // the school fee goes up every week
+    debtBills: 2,         // how many bills a player may still be in debt on, see debtDay(): on the next ones the game is lost
   };
+  // A day brings `perDay` orders. from: the day a road (in the order of LEVELS) opens.
+  // rate: what an order pays on day 1, as a share of the price list in ITEMS. It goes up by `rise`
+  // a day until day `riseUntil`, and each order is up to `spread` better or worse than that.
+  const ORDERS = { perDay: 3, from: [1, 1, 3, 6], rate: 0.17, rise: 0.003, riseUntil: 56, spread: 0.1 };
+  // Cheapest first. The ids are also the names of the pictures. price: to buy it. sleep: a night there gives energy back
+  // up to this. rent, fees: what the home costs a week (see bills).
+  const HOMES = {
+    phongtro: { price: 0, sleep: 0.7, rent: 700, fees: 0 },
+    canho: { price: 15000, sleep: 0.85, rent: 0, fees: 150 },
+    nharieng: { price: 40000, sleep: 1, rent: 0, fees: 0 },
+  };
+  addNames(HOMES, 'place');
+  // Buying a home in parts: `down` of the price now, the rest and `extra` of the rest in equal weekly parts.
+  const LOAN = { down: 0.3, extra: 0.1, parts: 10 };
+  const HOSPITAL_ENERGY = 0.6; // the most energy the player has on the morning after a crash
   // price: to buy one. earns: what a worker brings back with it on a normal day, fuel paid.
-  // tuning: how much more its upgrades cost than those of the motorbike.
+  // tuning: how much more its upgrades cost than those of the motorbike. fine: for a bulky load, when the police see it.
   const CARS = {
-    xemay: { price: 900, earns: 190, tuning: 1 },
-    bagac: { price: 2000, earns: 350, tuning: 1.5 },
-    tai: { price: 6000, earns: 750, tuning: 3 },
-    ben: { price: 11000, earns: 1200, tuning: 4 },
+    xemay: { price: 900, earns: 190, tuning: 1, fine: 150 },
+    bagac: { price: 3500, earns: 350, tuning: 1.5, fine: 200 },
+    tai: { price: 9000, earns: 750, tuning: 3, fine: 300 },
+    ben: { price: 15000, earns: 1200, tuning: 4, fine: 400 },
   };
-  const TUNING = {
-    engine: ['Máy mạnh hơn', 'Chạy nhanh hơn 15%, leo dốc khoẻ hơn'],
-    shocks: ['Phuộc êm', 'Bớt xóc, dây sờn chậm hơn 40%'],
-    brakes: ['Thắng đĩa', 'Phanh ăn hơn 50%'],
-  };
+  // How likely the police stop a bulky load: more with every centimetre over the limit, never more than `most`,
+  // which is reached `full` metres over it.
+  const CHECK = { most: 0.35, full: 0.4 };
   const ORDER = Object.keys(CARS); // cheapest first
+  // price: to open one. cars and workers: what it takes besides, the cars without the one the player drives, because every worker
+  // needs one of those. Without a company nobody hires more than `workers`. earns: what a worker brings back, times this.
+  // raise: how much more a day every worker after the first `workers` wants than the one before.
+  // office: what it costs a week. goal and bonus: the contract of the week, see contract(). name: letters at most.
+  const COMPANY = { price: 5000, cars: 3, workers: 3, earns: 1.2, raise: 30, office: 800, goal: 15, bonus: 1500, name: 18 };
+  // The family, in the order of the market. price: once. cost: a week, see bills(). day: the first day of a wedding.
+  // earns: what the spouse brings in a day. sleep: energy a night gives on top.
+  // breaks: how often the vehicle of a worker breaks down with a dog on guard, instead of BREAKS.
+  const FAMILY = {
+    spouse: { price: 1500, cost: 0, day: 15, earns: 60 },
+    baby: { price: 2000, cost: 200 },
+    dog: { price: 500, cost: 50, breaks: 0.05 },
+    cat: { price: 300, cost: 30, sleep: 0.05 },
+  };
+  // School starts `after` days after the birth. fee: on the first bill from that day on, then `rise` more every week, never over `most`.
+  const SCHOOL = { after: 21, fee: 300, rise: 200, most: 2500 };
+  // chance: that the child falls ill, a night, times `cooked` after a dinner cooked at home. The doctor costs from..to, in steps of `step`.
+  const DOCTOR = { chance: 0.05, cooked: 0.5, from: 300, to: 600, step: 10 };
+  const BREAKS = 0.1; // one day in ten a worker brings nothing in
+  // The characters, all the same to the rules. The ids are also part of the names of the pictures.
+  const RIDERS = ['nu', 'nam'];
+  // Clothes change the pictures and nothing else. The ids are the names of the pictures. Price 0: everybody has it from the start.
+  // The hats are other looks of the good helmet: only its owner can buy and wear them, and all protect the same.
+  const CLOTHES = {
+    outfit: { vest: 0, nang: 40, bong: 50, baba: 60 },
+    hat: { mutot: 0, mudo: 40, musen: 40, muvang: 40 },
+    mask: { khauy: 5, khauden: 10, khauhoa: 15 },
+    shoes: { bot: 0, dep: 20, ung: 30, thethao: 60 },
+  };
+  const KINDS = Object.keys(CLOTHES);
+  // What is on without anything bought. No mask: null.
+  const START = Object.fromEntries(KINDS.map((kind) => [kind, Object.keys(CLOTHES[kind]).find((id) => !CLOTHES[kind][id]) || null]));
+  // clothes: what was bought. worn: what is on, one of each kind.
+  const wardrobe = () => ({ clothes: [], worn: { ...START } });
 
   const newCar = (id) => ({ count: 1, fuel: VEHICLES[id].tank, engine: false, shocks: false, brakes: false });
 
-  function newPurse() {
-    return { day: 1, money: PRICES.startMoney, energy: 1, water: 1, straps: 0, workers: 0, car: 'xemay', cars: { xemay: newCar('xemay') } };
+  // Where the player lives. left: weekly parts still to pay for it.
+  const homeOf = (id, left = 0) => ({ id, left });
+  const rentedRoom = () => homeOf('phongtro');
+  const downPayment = (id) => Math.round(HOMES[id].price * LOAN.down);
+  const weeklyPart = (id) => Math.round((HOMES[id].price - downPayment(id)) * (1 + LOAN.extra) / LOAN.parts);
+
+  // spouse: the character the player married. born: the day the baby was born. Both null without one.
+  const single = () => ({ spouse: null, born: null, dog: false, cat: false });
+
+  // rider: the character, null until the player has chosen one. ingredients: meals that can be cooked at home.
+  // company: null, or its name and the orders delivered for the contract of the week up to this morning, null before the first contract.
+  function newPurse(random = Math.random) {
+    return morning({ rider: null, day: 1, money: PRICES.startMoney, energy: 1, water: 1, straps: 0, ingredients: 0, helmet: false, workers: 0, car: 'xemay', cars: { xemay: newCar('xemay') }, home: rentedRoom(), company: null, family: single(), ...wardrobe() }, random);
   }
 
-  // Tells a purse the game can run on from a missing or damaged one (see save.js).
-  function isPurse(p) {
+  // ---- the orders of a day ----
+  // done: how the trip ended, null while the order is open. clock: see KIT in sim.js.
+  // luck: drawn once, when the order first sets off (setOff). fine: what the police took on this order.
+  function makeOrders(p, random) {
+    const open = LEVELS.map((_, i) => i).filter((i) => p.day >= ORDERS.from[i]);
+    const roads = [];
+    while (roads.length < ORDERS.perDay) {
+      // Every open road once before any of them comes twice.
+      const left = open.filter((i) => !roads.includes(i)), pick = left.length ? left : open;
+      roads.push(pick[Math.floor(random() * pick.length)]);
+    }
+    // Every vehicle of the player gets an order, even when its roads are not open yet.
+    for (const car of Object.keys(p.cars)) {
+      const can = (i) => fits(LEVELS[i], car);
+      if (!roads.some(can)) roads[roads.length - 1] = open.find(can) ?? LEVELS.findIndex((l) => fits(l, car));
+    }
+    const rate = ORDERS.rate + ORDERS.rise * (Math.min(p.day, ORDERS.riseUntil) - 1);
+    return roads.map((road) => ({ road, who: BY_ROAD[road], clock: 0, done: null, luck: null, fine: 0,
+      rate: Math.round(rate * (1 + ORDERS.spread * (2 * random() - 1)) * 100) / 100 }));
+  }
+
+  // How many bills the debt is old, 0 without one. Saves from before the count say true or false.
+  const debtAge = (p) => (p.today && Number(p.today.debt)) || 0;
+  // The day of the bills that end the game when the player is still in debt that evening.
+  const debtDay = (p) => bills(p).due + PRICES.billDays * Math.max(0, PRICES.debtBills - debtAge(p));
+
+  // Starts a day. today: for the summary in the evening. debt: see debtAge(), one more on the morning after the bills.
+  // crash: what the crash of the day cost (crashBill) and the order it happened on, null without one.
+  // cooked: the meal of this evening is eaten.
+  function morning(p, random = Math.random) {
+    const debt = p.money < 0 ? debtAge(p) + ((p.day - 1) % PRICES.billDays ? 0 : 1) : 0;
+    return Object.assign(p, { orders: makeOrders(p, random), trip: null, today: { trips: 0, market: 0, debt, crash: null, cooked: false } });
+  }
+
+  // A crash ends the day: the open orders are lost.
+  const canTake = (p, i) => !p.today.crash && !!p.orders[i] && !p.orders[i].done && fits(LEVELS[p.orders[i].road], p.car);
+  // The first order the current vehicle can still take, or -1.
+  const nextOrder = (p) => p.orders.findIndex((_, i) => canTake(p, i));
+  // The most an order can bring, tips aside: all goods that are offered to the current vehicle.
+  function orderValue(p, { road, rate }) {
+    return VEHICLES[p.car].loads * LEVELS[road].cargo.reduce((sum, type) => sum + Math.round(S.ITEMS[type].price * rate), 0);
+  }
+
+  // What tipping over costs. speed: m/s before the crash. The faster, the longer the player stays in hospital.
+  // back: it reared up, instead of going over the front wheel.
+  function crashBill(p, speed, back) {
+    const { slow, fast } = PRICES.hospital, share = Math.min(1, speed / VEHICLES[p.car].maxSpeed);
+    const hospital = Math.round((slow + (fast - slow) * share) / 10) * 10; // no odd thousands on the bill
+    return { speed, back, helmet: p.helmet, hospital: p.helmet ? hospital / 2 : hospital, repair: PRICES.repair * CARS[p.car].tuning };
+  }
+
+  const checkChance = (over) => CHECK.most * Math.min(1, over / CHECK.full);
+
+  // Starts the trip and settles whether the police wait on it. Returns what sim.start() returns.
+  // An order draws its luck once and keeps it: starting again, or closing the page, never draws another one. The luck
+  // is drawn for a small load too, so nobody can try with one and come back with more. One fine per order.
+  function setOff(p, i, sim, random = Math.random) {
+    const stack = sim.start(), order = p.orders[i];
+    if (!stack) return null;
+    if (order.luck === null) order.luck = random();
+    if (!order.fine && order.luck < checkChance(sim.bulky())) sim.meetCheck();
+    return stack;
+  }
+
+  // What the check of a trip costs so far. From the signal of the officer on the fine is due: ending the trip
+  // before the vehicle stands is no way out. Goods that still fall off can change that, tipping over too.
+  function fineOf(p, sim) {
+    const { check } = sim;
+    return check && (check.fined || (sim.checking() && !sim.tipping() && sim.bulky())) ? CARS[p.car].fine : 0;
+  }
+
+  // Writes down how far a trip has come, from its start until it is over. It is saved with the purse,
+  // so a page that closes on the way cannot undo what has happened.
+  function trackTrip(p, order, sim) {
+    p.cars[p.car].fuel = sim.fuel;
+    p.energy = sim.energy;
+    p.water = sim.water;
+    // The straps of the customer snap first, the bought ones after.
+    p.straps = sim.kit.straps - Math.max(0, sim.snapped - sim.level.straps);
+    const over = sim.over(), { flipped, total, dropFee, delivered, loaded } = sim.result();
+    // Stopped halfway: only what fell off is paid for. pay is about the goods, a crash and a fine are extra.
+    const fine = fineOf(p, sim), late = fine && !sim.check.fined ? S.TUNE.checkTime : 0;
+    p.trip = { order, over, clock: sim.time + late, pay: over ? total : -dropFee, fine, delivered, loaded, mood: R.mood(sim.result()),
+      crash: flipped ? crashBill(p, sim.crashSpeed, sim.rearedUp()) : null };
+  }
+
+  // Closes the trip that was tracked: pays it once and returns it, or null when there is none.
+  // An order that is over is done, whatever it brought. After a stop halfway the order stays open.
+  function closeTrip(p) {
+    const { trip } = p;
+    if (!trip) return null;
+    const order = p.orders[trip.order];
+    p.trip = null;
+    p.money += trip.pay - trip.fine;
+    order.fine += trip.fine;
+    p.today.trips += trip.pay;
+    if (trip.crash) {
+      p.money -= trip.crash.hospital + trip.crash.repair;
+      p.today.crash = { ...trip.crash, order: trip.order };
+    }
+    if (p.money >= 0) p.today.debt = 0;
+    order.clock = trip.clock;
+    if (trip.over) order.done = { pay: trip.pay, delivered: trip.delivered, loaded: trip.loaded, mood: trip.mood };
+    return trip;
+  }
+
+  // The part of a purse that all versions of the save have (see save.js).
+  function isWallet(p) {
     if (!p || !p.cars) return false;
     const numbers = [p.day, p.money, p.energy, p.water, p.straps, p.workers];
     return numbers.every(Number.isFinite) && !!p.cars[p.car]
       && Object.entries(p.cars).every(([id, c]) => CARS[id] && c && c.count >= 1 && Number.isFinite(c.fuel));
   }
-
-  // What the current vehicle and rider take on a trip (see KIT in sim.js).
-  function kit(p) {
-    const { fuel, engine, shocks, brakes } = p.cars[p.car];
-    return { vehicle: p.car, fuel, engine, shocks, brakes, straps: p.straps, energy: p.energy, water: p.water };
+  const isCrash = (c) => c === null || (!!c && [c.speed, c.hospital, c.repair].every(Number.isFinite));
+  const isHome = (h) => !!h && !!HOMES[h.id] && Number.isInteger(h.left) && h.left >= 0 && h.left <= (HOMES[h.id].price ? LOAN.parts : 0);
+  const isDressed = (p) => Array.isArray(p.clothes) && p.clothes.every((id) => KINDS.some((kind) => CLOTHES[kind][id]))
+    && !!p.worn && KINDS.every((kind) => p.worn[kind] === START[kind] || (p.clothes.includes(p.worn[kind]) && CLOTHES[kind][p.worn[kind]] > 0));
+  const isCompany = (c) => c === null || (!!c && typeof c.name === 'string' && nameFits(c.name) && cleanName(c.name) === c.name
+    && (c.delivered === null || (Number.isInteger(c.delivered) && c.delivered >= 0 && c.delivered <= ORDERS.perDay * PRICES.billDays)));
+  const isFamily = ({ family: f, day, home }) => !!f && (f.spouse === null || RIDERS.includes(f.spouse)) && typeof f.dog === 'boolean' && typeof f.cat === 'boolean'
+    && (f.born === null || (Number.isInteger(f.born) && f.born >= 1 && f.born <= day && !!f.spouse && ownsHome(home)));
+  // Tells a purse the game can run on from a missing or damaged one.
+  function isPurse(p) {
+    return isWallet(p) && (p.rider === null || RIDERS.includes(p.rider)) && isDressed(p) && typeof p.helmet === 'boolean' && isHome(p.home) && isCompany(p.company) && isFamily(p)
+      && Number.isInteger(p.ingredients) && p.ingredients >= 0 && Array.isArray(p.orders) && p.orders.length > 0
+      && p.orders.every((o) => o && LEVELS[o.road] && RECEIVERS[o.who] && Number.isFinite(o.rate) && Number.isFinite(o.clock)
+        && (o.luck === null || Number.isFinite(o.luck)) && Number.isFinite(o.fine))
+      && !!p.today && Number.isFinite(p.today.trips) && Number.isFinite(p.today.market) && typeof p.today.cooked === 'boolean'
+      && isCrash(p.today.crash) && (!p.today.crash || !!(p.orders[p.today.crash.order] || {}).done)
+      && (p.trip === null || (!!p.trip && !!p.orders[p.trip.order] && Number.isFinite(p.trip.pay) && Number.isFinite(p.trip.clock) && Number.isFinite(p.trip.fine) && isCrash(p.trip.crash)));
   }
+
+  // What the current vehicle and rider take on a trip (see KIT in sim.js), for one of the orders.
+  function kit(p, order) {
+    const { fuel, engine, shocks, brakes } = p.cars[p.car];
+    return { vehicle: p.car, fuel, engine, shocks, brakes, straps: p.straps, energy: p.energy, water: p.water,
+      ...(order && { rate: order.rate, clock: order.clock }) };
+  }
+
+  // What the player looks like: the names of the pictures, see drawRider in art.js.
+  const look = (p) => ({ who: p.rider, ...p.worn, hat: p.helmet ? p.worn.hat : null });
 
   // Vehicles nobody drives, the best earner first.
   function idleCars(p) {
     return ORDER.flatMap((id) => Array(p.cars[id] ? p.cars[id].count - (id === p.car ? 1 : 0) : 0).fill(id)).reverse();
   }
 
-  const bills = (day) => {
-    const week = Math.ceil(day / PRICES.billDays);
-    return { due: week * PRICES.billDays, rent: PRICES.rent, school: PRICES.school + PRICES.schoolRise * (week - 1) };
-  };
+  // ---- the company ----
+  // The name as the game keeps it, '' when it is none. The player types it, so: composed letters (an accent typed apart from
+  // its letter becomes one with it), no characters nobody sees, single spaces, and at least one letter or digit.
+  function cleanName(typed) {
+    const name = String(typed).replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, ' ').replace(/[\p{Cf}\p{Cs}]/gu, '').normalize('NFC').replace(/\s+/g, ' ').trim();
+    return /[\p{L}\p{N}]/u.test(name) ? name : '';
+  }
+  const nameFits = (name) => !!name && [...name].length <= COMPANY.name;
+  // What it takes to open one, and how much of it the player has.
+  const companyNeeds = (p) => [['cars', idleCars(p).length, COMPANY.cars], ['workers', p.workers, COMPANY.workers], ['money', p.money, COMPANY.price]]
+    .map(([what, have, need]) => ({ what, have, need, ok: have >= need }));
+  const canOpen = (p) => !p.company && companyNeeds(p).every((n) => n.ok);
+  // It stays open whatever happens later, also with fewer workers.
+  function openCompany(p, typed) {
+    const name = cleanName(typed);
+    if (!nameFits(name) || !canOpen(p)) return false;
+    p.money -= COMPANY.price;
+    p.today.market += COMPANY.price;
+    // A contract runs from the first day of a week to its bills. Opened later in the week, the first one starts with the next week.
+    p.company = { name, delivered: (p.day - 1) % PRICES.billDays ? null : 0 };
+    return true;
+  }
+  const deliveredOf = (orders) => orders.filter((o) => o.done && o.done.delivered > 0).length;
+  // The contract of this week, or null without a company. due: its last day. done: orders the player delivered for it, those of
+  // today too, null while it has not started. What the workers do does not count.
+  function contract(p) {
+    if (!p.company) return null;
+    const { delivered } = p.company, { goal, bonus } = COMPANY;
+    return { goal, bonus, due: bills(p).due, done: delivered === null ? null : delivered + deliveredOf(p.orders) };
+  }
+  // What a worker brings back with a vehicle on a normal day.
+  const crewEarns = (p, id) => Math.round(CARS[id].earns * (p.company ? COMPANY.earns : 1));
+  // How many workers the player may have, vehicles aside. Older games may have more: they stay.
+  const maxWorkers = (p) => (p.company ? Infinity : COMPANY.workers);
+
+  // ---- the family ----
+  const ownsHome = (home) => HOMES[home.id].price > 0;
+  // Who is there already. id: a key of FAMILY.
+  const has = (p, id) => (id === 'baby' ? p.family.born !== null : !!p.family[id]);
+  // What it takes, and how much of it the player has. Pets take only money.
+  function familyNeeds(p, id) {
+    const needs = { spouse: [['day', p.day, FAMILY.spouse.day]], baby: [['spouse', +has(p, 'spouse'), 1], ['home', +ownsHome(p.home), 1]] }[id] || [];
+    return [...needs, ['money', p.money, FAMILY[id].price]].map(([what, have, need]) => ({ what, have, need, ok: have >= need }));
+  }
+  const canJoin = (p, id) => !has(p, id) && familyNeeds(p, id).every((n) => n.ok);
+  // One more in the family, for good. who: the character to marry, whatever the player's own is.
+  function join(p, id, who) {
+    if (!canJoin(p, id) || (id === 'spouse' && !RIDERS.includes(who))) return false;
+    p.money -= FAMILY[id].price;
+    p.today.market += FAMILY[id].price;
+    if (id === 'spouse') p.family.spouse = who;
+    else if (id === 'baby') p.family.born = p.day;
+    else p.family[id] = true;
+    return true;
+  }
+
+  // The first day at school of the child that is there, and whether it has come.
+  const schoolDay = (p) => p.family.born + SCHOOL.after;
+  const atSchool = (p) => has(p, 'baby') && p.day >= schoolDay(p);
+  // The school fee on the bills of the day `due`, 0 when school has not started by then.
+  function schoolFee(p, due) {
+    if (!has(p, 'baby') || due < schoolDay(p)) return 0;
+    return Math.min(SCHOOL.most, SCHOOL.fee + SCHOOL.rise * Math.floor((due - schoolDay(p)) / PRICES.billDays));
+  }
+  // What the doctor costs this night, 0 when the child is well. Draws luck only when there is a child, from the day after its birth on.
+  function doctorBill(p, random) {
+    if (!has(p, 'baby') || p.day <= p.family.born) return 0;
+    if (random() >= DOCTOR.chance * (p.today.cooked ? DOCTOR.cooked : 1)) return 0;
+    const { from, to, step } = DOCTOR;
+    return from + step * Math.floor(random() * ((to - from) / step + 1));
+  }
+
+  // The next bills, seen from `day`. due: the day they are paid in the evening. items: what for, without the ones that cost
+  // nothing. A new weekly cost is one more item here, and a text `bill.<name>`.
+  function bills(p, day = p.day) {
+    const { rent, fees } = HOMES[p.home.id], due = Math.ceil(day / PRICES.billDays) * PRICES.billDays;
+    const items = Object.fromEntries(Object.entries({ rent, fees, loan: p.home.left ? weeklyPart(p.home.id) : 0, office: p.company ? COMPANY.office : 0,
+      ...Object.fromEntries(Object.keys(FAMILY).map((id) => [id, has(p, id) ? FAMILY[id].cost : 0])), school: schoolFee(p, due) }).filter(([, cost]) => cost));
+    return { due, items, total: Object.values(items).reduce((a, b) => a + b, 0) };
+  }
+
+  // How many people eat a meal cooked at home. The family is counted here and nowhere else.
+  // The food of a baby is part of its weekly cost.
+  const eaters = (p) => (p.family.spouse ? 2 : 1);
+  // The ingredients of one meal for everybody at home.
+  const mealPrice = (p) => PRICES.ingredients + PRICES.eater * (eaters(p) - 1);
+
+  // One cooked meal an evening. After a crash the player sleeps in hospital, not at home. Married, the spouse cooks: see dinner().
+  const canCook = (p) => !p.family.spouse && p.ingredients > 0 && !p.today.cooked && !p.today.crash;
+  function cook(p) {
+    if (!canCook(p)) return false;
+    p.ingredients--;
+    p.today.cooked = true;
+    return true;
+  }
+  // The dinner the spouse makes this evening, or null. price: what it takes from the wallet when the player goes to sleep.
+  // Ingredients still at home are used first. No money for it: no dinner, never a debt.
+  function dinner(p) {
+    if (!p.family.spouse || p.today.cooked || p.today.crash) return null;
+    const price = p.ingredients ? 0 : mealPrice(p);
+    return price > Math.max(0, p.money) ? null : { price };
+  }
+  // The energy a night without dinner gives back up to.
+  const sleepEnergy = (p) => Math.min(1, HOMES[p.home.id].sleep + (p.family.cat ? FAMILY.cat.sleep : 0));
+  // The energy on the next morning. A night never takes any, only the hospital does.
+  function wakeUp(p, cooked = p.today.cooked || !!dinner(p)) {
+    const rested = cooked ? 1 : Math.max(p.energy, sleepEnergy(p));
+    return p.today.crash ? Math.min(rested, HOSPITAL_ENERGY) : rested;
+  }
 
   // Everything on sale. `stop` says why it cannot be bought now, money aside.
   function goods(p) {
@@ -72,29 +368,71 @@
     // Not enough money for a full tank: fill what the money buys.
     const paid = Math.max(0, Math.min(full, p.money));
     const list = [
-      { id: 'fuel', group: 'Cho chuyến tới', name: 'Đổ xăng', price: paid || full, stop: room < 0.05 && 'Đầy bình',
-        note: `${name}: còn ${car.fuel.toFixed(1).replace('.', ',')}/${tank} lít`,
+      { id: 'fuel', group: t('group.trip'), name: t('fuel'), price: paid || full, stop: room < 0.05 && t('fuel.stop'),
+        note: t('fuel.note', { car: name, fuel: one(car.fuel), tank }),
         give: () => { car.fuel = paid === full ? tank : car.fuel + paid / PRICES.fuel; } },
-      { id: 'food', group: 'Cho chuyến tới', name: 'Cơm tấm', price: PRICES.food, stop: p.energy > 0.95 && 'Đang no',
-        note: `Hồi đầy sức. Sức bây giờ ${Math.round(p.energy * 100)}%, dưới ${S.TUNE.tiredBelow * 100}% thì phanh yếu`,
+      { id: 'food', group: t('group.trip'), name: t('food'), price: PRICES.food, stop: p.energy > 0.95 && t('food.stop'),
+        note: t('food.note', { energy: percent(p.energy), tired: percent(S.TUNE.tiredBelow) }),
         give: () => { p.energy = 1; } },
-      { id: 'water', group: 'Cho chuyến tới', name: 'Nước uống', price: PRICES.water, stop: p.water >= PRICES.maxWater && 'Đủ chai',
-        note: `Uống lúc đang chạy, hồi ${S.TUNE.waterEnergy * 100}% sức. Đang có ${p.water}`,
+      { id: 'ingredients', group: t('group.trip'), name: t('ingredients'), price: mealPrice(p), stop: p.family.spouse ? t(`ingredients.${p.family.spouse}`) : p.ingredients >= PRICES.maxIngredients && t('ingredients.stop'),
+        note: t('ingredients.note', { n: p.ingredients }),
+        give: () => { p.ingredients++; } },
+      { id: 'water', group: t('group.trip'), name: t('water'), price: PRICES.water, stop: p.water >= PRICES.maxWater && t('water.stop'),
+        note: t('water.note', { energy: percent(S.TUNE.waterEnergy), n: p.water }),
         give: () => { p.water++; } },
-      { id: 'strap', group: 'Cho chuyến tới', name: 'Dây ràng', price: PRICES.strap, stop: p.straps >= PRICES.maxStraps && 'Đủ dây',
-        note: `Thêm một dây cho mọi tuyến, đứt thì mất. Đang có ${p.straps}`,
+      { id: 'strap', group: t('group.trip'), name: t('straps'), price: PRICES.strap, stop: p.straps >= PRICES.maxStraps && t('straps.stop'),
+        note: t('straps.note', { n: p.straps }),
         give: () => { p.straps++; } },
+      { id: 'helmet', group: t('group.safety'), name: t('helmet'), price: PRICES.helmet, stop: p.helmet && t('helmet.stop'),
+        note: t('helmet.note'),
+        give: () => { p.helmet = true; } },
     ];
-    for (const [id, [title, note]] of Object.entries(TUNING)) {
-      list.push({ id, group: `Độ ${name.toLowerCase()}`, name: title, note, price: PRICES.tuning[id] * CARS[p.car].tuning,
-        stop: car[id] && 'Đã độ', give: () => { car[id] = true; } });
+    for (const id of Object.keys(PRICES.tuning)) {
+      list.push({ id, group: t('group.tuning', { car: name.toLowerCase() }), name: t(id), note: t(`${id}.note`), price: PRICES.tuning[id] * CARS[p.car].tuning,
+        stop: car[id] && t('tuning.stop'), give: () => { car[id] = true; } });
     }
     for (const id of ORDER) {
       const own = p.cars[id] ? p.cars[id].count : 0, v = VEHICLES[id];
-      list.push({ id: 'buy-' + id, group: 'Mua xe', name: v.name, price: CARS[id].price, stop: false,
-        note: `${v.loads > 1 ? `Hàng nhiều gấp ${v.loads}` : 'Vào được mọi hẻm'}${S.LEVELS.every((l) => fits(l, id)) ? '' : ', không vào được hẻm'}. `
-          + `Người làm chạy được khoảng ${CARS[id].earns}k một ngày. Đang có ${own}`,
+      const what = v.loads === 1 ? t('buy.anywhere') : t(LEVELS.every((l) => fits(l, id)) ? 'buy.loads' : 'buy.loadsNoAlley', { n: v.loads });
+      list.push({ id: 'buy-' + id, group: t('group.cars'), name: v.name, price: CARS[id].price, stop: false,
+        note: t('buy.note', { what, money: money(crewEarns(p, id)), n: own }),
         give: () => { if (own) p.cars[id].count++; else p.cars[id] = newCar(id); } });
+    }
+    return list.concat(homes(p), clothes(p));
+  }
+
+  // The clothes for sale. What is bought is put on at once. own and on: bought, and worn right now.
+  function clothes(p) {
+    return KINDS.flatMap((kind) => Object.keys(CLOTHES[kind]).filter((id) => CLOTHES[kind][id]).map((id) => {
+      const own = p.clothes.includes(id);
+      return { id, kind, own, on: p.worn[kind] === id, group: t('group.clothes'), name: t(`clothes.${id}`), price: CLOTHES[kind][id],
+        stop: own ? t('clothes.own') : kind === 'hat' && !p.helmet && t('clothes.helmet'),
+        give: () => { p.clothes.push(id); p.worn[kind] = id; } };
+    }));
+  }
+  // Puts on something bought, or takes it off again: then what everybody starts with is on. Free, as often as you like.
+  function wear(p, id) {
+    const kind = KINDS.find((k) => CLOTHES[k][id]);
+    if (!kind || !p.clothes.includes(id)) return false;
+    p.worn[kind] = p.worn[kind] === id ? START[kind] : id;
+    return true;
+  }
+
+  // The home of the player, and every better one: paid at once, or in parts. Never a smaller one.
+  // One loan at a time. The old home is left behind, nothing in this game can be sold.
+  function homes(p) {
+    const ids = Object.keys(HOMES), { id: now, left } = p.home, group = t('group.homes');
+    const about = (id) => t('homes.sleep', { energy: percent(HOMES[id].sleep) }) + ' '
+      + (HOMES[id].rent ? t('homes.rent', { money: money(HOMES[id].rent) }) : HOMES[id].fees ? t('homes.fees', { money: money(HOMES[id].fees) }) : t('homes.free'));
+    const list = [{ id: 'home', group, name: HOMES[now].name, price: 0, stop: t('homes.stop'),
+      note: about(now) + (left ? ' ' + t('homes.left', { n: left, money: money(weeklyPart(now)) }) : ''), give() {} }];
+    for (const id of ids.slice(ids.indexOf(now) + 1)) {
+      const stop = left > 0 && t('homes.loan.stop'), { name, price } = HOMES[id];
+      const leave = HOMES[now].price ? ' ' + t('homes.leave', { home: HOMES[now].name.toLowerCase() }) : '';
+      list.push({ id: 'buy-' + id, group, name, price, stop, note: about(id) + leave, give: () => { p.home = homeOf(id); } });
+      list.push({ id: 'loan-' + id, group, name: t('homes.loan', { home: name }), price: downPayment(id), stop,
+        note: t('homes.loan.note', { down: percent(LOAN.down), n: LOAN.parts, money: money(weeklyPart(id)) }),
+        give: () => { p.home = homeOf(id, LOAN.parts); } });
     }
     return list;
   }
@@ -103,38 +441,64 @@
     const g = goods(p).find((x) => x.id === id);
     if (!g || g.stop || g.price > p.money) return false;
     p.money -= g.price;
+    p.today.market += g.price;
     g.give();
     return true;
   }
 
-  function hire(p) { if (p.workers >= idleCars(p).length) return false; p.workers++; return true; }
+  // What the worker number n costs a day. In a company the ones after the first few want more and more.
+  const wage = (p, n) => PRICES.wage + (p.company ? COMPANY.raise * Math.max(0, n - COMPANY.workers) : 0);
+  const canHire = (p) => p.workers < Math.min(idleCars(p).length, maxWorkers(p));
+  function hire(p) { if (!canHire(p)) return false; p.workers++; return true; }
   function fire(p) { if (!p.workers) return false; p.workers--; return true; }
   function ride(p, id) { if (!p.cars[id]) return false; p.car = id; return true; }
   const fits = (level, car) => !level.cars || level.cars.includes(car);
 
-  // Ends the day after a trip: pay, workers, then the bills when the week is over.
-  // Money below zero is debt. Still in debt when the next bills come: the game is lost.
-  function endDay(p, sim, random = Math.random) {
-    const car = p.cars[p.car], day = p.day;
-    car.fuel = sim.fuel;
-    p.energy = sim.energy;
-    p.water = sim.water;
-    // The straps of the customer snap first, the bought ones after.
-    p.straps -= Math.max(0, sim.snapped - sim.level.straps);
-    const trip = sim.result().total;
-    const crew = idleCars(p).slice(0, p.workers).map((id) => {
-      const luck = random(); // one day in ten something breaks and nothing comes in
-      const earned = luck < 0.1 ? 0 : Math.round(CARS[id].earns * (0.7 + luck * 0.6));
-      return { name: VEHICLES[id].name, earned, wage: PRICES.wage };
+  // The best pay of a road at the full price list (rate 1), never below zero even when the trip cost money.
+  const bestPay = (best, pay) => Math.max(0, best, pay);
+
+  // The player goes home to sleep: dinner, the income of the spouse, workers, then the contract and the bills when the week is over, the doctor, then the next morning.
+  // Money below zero is debt. It may last over `debtBills` evenings with bills. Still in debt on the next ones, before they
+  // are paid: the game is lost. A wallet back at zero ends the debt, a later one starts from the beginning.
+  function endDay(p, random = Math.random) {
+    closeTrip(p); // never on the road here, but a trip must not get lost
+    const { day, orders, today } = p;
+    const meal = dinner(p); // before the income, so it is the dinner the player saw at home
+    if (meal) {
+      p.money -= meal.price;
+      if (!meal.price) p.ingredients--;
+      today.cooked = true;
+    }
+    const spouse = p.family.spouse && { who: p.family.spouse, earned: FAMILY.spouse.earns };
+    if (spouse) p.money += spouse.earned;
+    const breaks = p.family.dog ? FAMILY.dog.breaks : BREAKS;
+    const crew = idleCars(p).slice(0, p.workers).map((id, i) => {
+      const luck = random(); // on a bad day something breaks and nothing comes in
+      const earned = luck < breaks ? 0 : Math.round(crewEarns(p, id) * (0.7 + luck * 0.6));
+      return { name: VEHICLES[id].name, earned, wage: wage(p, i + 1) };
     });
-    p.money += trip + crew.reduce((sum, c) => sum + c.earned - c.wage, 0);
-    const { due, rent, school } = bills(day);
-    const paid = day === due ? { rent, school } : null;
-    const lost = !!paid && p.money < 0;
-    if (paid) p.money -= rent + school;
+    p.money += crew.reduce((sum, c) => sum + c.earned - c.wage, 0);
+    const { due, items, total } = bills(p, day), deal = contract(p), delivered = deliveredOf(orders);
+    // The bonus comes before the bills, so it helps to pay them.
+    const bonus = deal && day === due && deal.done >= deal.goal ? deal.bonus : 0;
+    p.money += bonus;
+    if (deal) p.company.delivered = day === due ? 0 : deal.done;
+    const paid = day === due ? items : null; // empty for a home that costs nothing
+    if (p.money >= 0) today.debt = 0; // paid back before these bills: what they leave open is a new debt
+    const lost = !!paid && debtAge(p) >= PRICES.debtBills && p.money < 0;
+    if (paid) {
+      p.money -= total;
+      if (p.home.left) p.home.left--;
+    }
+    const doctor = doctorBill(p, random); // after `lost`: a child that falls ill never loses the game this evening
+    p.money -= doctor;
+    p.energy = wakeUp(p, today.cooked); // the income came after dinner time
     p.day++;
-    return { day, trip, crew, paid, lost, money: p.money };
+    morning(p, random);
+    return { day, delivered, orders: orders.length, trips: today.trips, market: today.market, crash: today.crash,
+      fines: orders.reduce((sum, o) => sum + o.fine, 0), meal, spouse, crew, doctor, contract: deal && { ...deal, bonus }, paid, lost, money: p.money };
   }
 
-  return { PRICES, CARS, newPurse, isPurse, kit, goods, buy, hire, fire, ride, fits, idleCars, bills, endDay };
+  return { PRICES, CARS, COMPANY, FAMILY, SCHOOL, DOCTOR, BREAKS, single, has, schoolDay, atSchool, familyNeeds, canJoin, join, dinner, sleepEnergy, RIDERS, CLOTHES, wardrobe, wear, ORDERS, HOMES, LOAN, HOSPITAL_ENERGY, downPayment, weeklyPart, rentedRoom, newPurse, morning, isWallet, isPurse, canTake, nextOrder, orderValue, crashBill, trackTrip, closeTrip,
+    cleanName, nameFits, companyNeeds, canOpen, openCompany, contract, maxWorkers, wage, canHire, debtDay, kit, look, goods, buy, hire, fire, ride, fits, idleCars, bills, bestPay, eaters, mealPrice, canCook, cook, wakeUp, endDay, CHECK, checkChance, setOff };
 });
