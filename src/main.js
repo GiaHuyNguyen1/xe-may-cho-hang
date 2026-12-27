@@ -1,7 +1,7 @@
 // Screen, input and camera. Rules and physics live in sim.js.
 (function () {
   'use strict';
-  const { Sim: Game, LEVELS, TUNE, VEHICLES, START_X, DT, groundY, clearance } = window.Sim;
+  const { Sim: Game, ITEMS, LEVELS, TUNE, VEHICLES, START_X, DT, groundY, clearance } = window.Sim;
   const { Shop, Save, Art, Receivers, Texts } = window;
   const { t, one, two, percent, money, signed } = Texts;
   const $ = (id) => document.getElementById(id);
@@ -11,7 +11,7 @@
 
   let orderIndex = 0, levelIndex = 0, sim = null; // the order on screen, its road, and the trip
   let part = 'morning';            // the part of the day on the road: a trip keeps the one it started in
-  const stacks = {};               // how the player loaded each vehicle for each road the last time
+  const stacks = {};               // how the player loaded each vehicle for each road the last time today
   let held = null;                 // id of the item the player is placing
   let heldAngle = 0;
   let tying = false;               // the next click on a stacked item ties or unties a strap
@@ -71,9 +71,9 @@
   }
 
   // ---- phases ----
-  const stackKey = () => `${levelIndex} ${sim.kit.vehicle}`;
+  const stackKey = () => `${levelIndex} ${sim.kit.vehicle} ${sim.kit.cargo}`;
 
-  // Puts an order of the day on screen, loaded like the last time on its road.
+  // Puts an order of the day on screen, loaded like the last time.
   function open(index) {
     if (sim && sim.phase === 'load') stacks[stackKey()] = sim.snapshot();
     orderIndex = index;
@@ -210,7 +210,31 @@
     if (sim.phase === 'done') showTrip();
   }
 
-  const drawTime = () => $('time').replaceChildren(window.Market.dayLine(part));
+  const drawTime = () => { $('time').replaceChildren(window.Market.dayLine(part)); drawDare(); };
+
+  // ---- the challenge of the day ----
+  const dareText = ({ id, what, need }) => t(`challenge.${id}`, { n: need, ...(what && { what: Receivers.RECEIVERS[what] ? Receivers.RECEIVERS[what].name : ITEMS[what].name.toLowerCase() }) });
+  // How far it is, or what it brings in the evening once it is met.
+  const dareStand = () => {
+    const { have, need } = purse.challenge, state = Shop.dareState(purse);
+    return state === 'met' ? t('challenge.met', { money: money(Shop.dareMoney(purse.row + 1)) }) : state === 'missed' ? t('challenge.missed') : `${have}/${need}`;
+  };
+  // The line under the map, while loading and on the road.
+  function drawDare() {
+    const line = $('dare');
+    line.hidden = !purse.challenge;
+    if (!purse.challenge) return;
+    line.className = Shop.dareState(purse);
+    line.replaceChildren(...[['b', t('challenge')], ['span', dareText(purse.challenge)], ['b', dareStand()]].map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent })));
+  }
+  // For the cards: [label, how it stands, text].
+  const dareNow = () => (purse.challenge ? [[t('challenge'), dareStand(), dareText(purse.challenge)]] : []);
+  function dareDay({ challenge: c, lost }) {
+    const over = c && [t('challenge'), c.met ? `+${money(c.paid)}` : t('challenge.missed'), `${dareText(c)}. ` + (c.met ? t('challenge.row', { n: c.row })
+      : c.row ? t('challenge.kept', { n: c.row }) : c.before ? t('challenge.ended') : t('challenge.free'))];
+    const next = !lost && purse.challenge && [t('challenge.next'), `+${money(Shop.dareMoney(purse.row + 1))}`, dareText(purse.challenge)];
+    return [over, next].filter(Boolean);
+  }
 
   function button(label, onclick) {
     const b = document.createElement('button');
@@ -354,7 +378,8 @@
       const s = document.createElement('small');
       s.textContent = t(sim.offered(type) ? 'item.info' : 'item.soldOut', { price: money(all[0].price), mass: def.mass, free: left, all: sim.offered(type) });
       b.append(s);
-      b.style.backgroundImage = `url(${Art.url(type)})`;
+      const [w, h] = Art.fit(type, 44, 38);
+      Object.assign(b.style, { backgroundImage: `url(${Art.url(type)})`, backgroundSize: `${w}px ${h}px`, backgroundPosition: `${32 - w / 2}px 50%` });
       b.disabled = left < 1;
       b.className = held !== null && sim.cargo[held].type === type && !tying ? 'on' : '';
       return b;
@@ -371,13 +396,17 @@
 
   // What to do while loading, and whether the load is bulky. The goods still settle after they were placed,
   // so this is asked every frame and written only when it changed.
+  // A kind with a way of its own, see ITEMS: worth a word while it is in the hand.
+  const special = (id) => id !== null && ['bounce', 'grip', 'fragile', 'low'].some((k) => sim.cargo[id].def[k] !== undefined);
+
   function drawHint() {
     const { top, behind } = sim.car.limit, over = sim.bulky(), risk = { fine: money(Shop.CARS[purse.car].fine) };
     const police = !over ? t('hint.limit', { top: one(top), behind: one(behind) })
       : purse.orders[orderIndex].fine ? t('hint.bulkyPaid')
         : t('hint.bulky', { ...risk, chance: percent(Math.max(0.01, Shop.checkChance(over))) });
     const words = tying ? t('hint.strap', { speed: Math.round(TUNE.strapSafeSpeed * 3.6) })
-      : t('hint.load', { value: money(sim.value()) }) + (clearance(sim.level) ? t('hint.gate') : '');
+      : t('hint.load', { value: money(sim.value()) }) + (clearance(sim.level) ? t('hint.gate') : '')
+        + (special(held) ? ` ${t(`trait.${sim.cargo[held].type}`)}` : '');
     if ($('hint').textContent !== words) $('hint').textContent = words;
     if ($('police').textContent !== police) $('police').textContent = police;
     $('police').className = over ? 'bulky' : '';
@@ -385,7 +414,7 @@
 
   // ---- the panel after a trip, before bed and in the morning ----
   // time: the part of the day it was; the marker moves on to the one it is now. who: [receiver, mood]. home: id of the home to show. rows: [label, amount in k]. buttons: [label, what it does], the main one first.
-  function showCard({ title, note = '', time, who, home, fight, rows = [], mood, invite, buttons }) {
+  function showCard({ title, note = '', time, who, home, fight, rows = [], mood, dares = [], invite, buttons }) {
     $('r-title').textContent = title;
     $('r-note').textContent = note;
     $('r-time').replaceChildren(...(time ? [window.Market.dayLine(Shop.dayPart(purse), { from: time, names: true })] : []));
@@ -413,6 +442,13 @@
       $('r-mood').replaceChildren(...[t('day.happy'), `${mood.happy}`, moodList(mood.moods)].map((str, i) => Object.assign(document.createElement(['span', 'b', 'small'][i]), { textContent: str })));
       $('r-mood').onclick = () => openMood(mood);
     }
+    drawDare(); // the map behind the card says the same
+    $('r-dares').replaceChildren(...dares.map((dare) => {
+      const box = document.createElement('div');
+      box.className = 'note-box';
+      box.append(...dare.map((str, i) => Object.assign(document.createElement(['span', 'b', 'small'][i]), { textContent: str })));
+      return box;
+    }));
     $('r-buttons').replaceChildren(...buttons.map(([label, act], i) => {
       const b = button(label, act);
       b.className = i ? '' : 'main';
@@ -439,11 +475,11 @@
     if (drawn.includes(false)) requestAnimationFrame(() => drawFight(who));
   }
 
-  const toMarket = () => [t('market'), openMarket], toBed = () => [t('home'), goHome];
+  const toMarket = () => [t('market'), openMarket], toBed = () => [t('home'), goHome], toFun = () => [t('out'), () => openOuting()];
   // What can follow a trip.
   function nextSteps() {
     const next = Shop.nextOrder(purse);
-    return next < 0 ? [toBed(), toMarket()] : [[t('next', { who: Receivers.RECEIVERS[purse.orders[next].who].name }), () => open(next)], toMarket(), toBed()];
+    return next < 0 ? [toBed(), toFun(), toMarket()] : [[t('next', { who: Receivers.RECEIVERS[purse.orders[next].who].name }), () => open(next)], toFun(), toMarket(), toBed()];
   }
 
   // The trip is over: it is paid here.
@@ -465,7 +501,7 @@
         : r.delivered < r.loaded ? 'trip.some' : r.onTime ? 'trip.all' : 'trip.allLate', { delivered: r.delivered, loaded: r.loaded }),
       note: purse.money < 0 ? debtNote() : record ? t('trip.record')
           : best[levelIndex] ? t('trip.best', { money: money(Math.round(best[levelIndex] * order.rate)) }) : '',
-      time: part, who: [order.who, Receivers.mood(r)], rows, buttons: nextSteps(),
+      time: part, who: [order.who, Receivers.mood(r)], rows, dares: dareNow(), buttons: nextSteps(),
     });
   }
 
@@ -487,7 +523,7 @@
       rows: [...(pay ? [[t(by ? 'stopped.pay' : 'crash.goods'), pay]] : []), [t(by ? 'fight.hospital' : 'crash.hospital'), -crash.hospital],
         ...(by ? [] : [[t('crash.repair', { car: VEHICLES[purse.car].name.toLowerCase() }), -crash.repair]]),
         ...(order.fine ? [[t('crash.fine'), -order.fine]] : []), [t('wallet'), purse.money]],
-      buttons: [[t('crash.go'), sleep]],
+      dares: dareNow(), buttons: [[t('crash.go'), sleep]],
     });
   }
 
@@ -501,7 +537,7 @@
         : t('stopped.waiting', { who, seconds: Math.ceil(order.clock) }),
       time: part, rows: [...(trip.over ? [[t('stopped.pay'), trip.pay]] : trip.pay ? [[t('stopped.dropFee'), trip.pay]] : []),
         ...(trip.fine ? [[t('trip.fine'), -trip.fine]] : []), [t('wallet'), purse.money]],
-      buttons: trip.over ? nextSteps() : [[t('stopped.again', { who }), openNext], toMarket(), toBed()],
+      dares: dareNow(), buttons: trip.over ? nextSteps() : [[t('stopped.again', { who }), openNext], toMarket(), toBed()],
     });
   }
 
@@ -513,7 +549,7 @@
     const soldOut = open.some((o) => Shop.fits(LEVELS[o.road], purse.car)); // else it is the vehicle that does not get in
     showCard({ title: t(soldOut ? 'evening.soldOut' : left ? 'evening.stuck' : 'evening.done'),
       note: soldOut ? t('evening.soldOutNote', { n: left }) : left ? t('evening.stuckNote', { n: left, car: VEHICLES[purse.car].name.toLowerCase() }) : t('evening.doneNote'),
-      time: part, rows: [[t('wallet'), purse.money]], buttons: [toBed(), toMarket()] });
+      time: part, rows: [[t('wallet'), purse.money]], dares: dareNow(), buttons: [toBed(), toFun(), toMarket()] });
   }
 
   // The home, between two orders or for the evening. The market leads back there when the player came from home.
@@ -537,6 +573,7 @@
     if (day.crash && day.crash.by) rows.push([t('fight.hospital'), -day.crash.hospital]);
     else if (day.crash) rows.push([t('crash.hospital'), -day.crash.hospital], [t('day.repair'), -day.crash.repair]);
     if (day.market) rows.push([t('day.market'), -day.market]);
+    if (day.out) rows.push([t('day.out'), -day.out]);
     if (day.meal && day.meal.price) rows.push([t('day.meal'), -day.meal.price]);
     if (day.spouse) rows.push([t(`day.spouse.${day.spouse.who}`), day.spouse.earned]);
     if (day.crew.length) {
@@ -547,16 +584,25 @@
     for (const [bill, cost] of Object.entries(day.paid || {})) rows.push([t(`bill.${bill}`), -cost]);
     if (day.late) rows.push([t('day.lendLate'), -day.late]);
     if (day.contract && day.contract.bonus) rows.splice(-Object.keys(day.paid).length - (day.late ? 1 : 0), 0, [t('day.bonus'), day.contract.bonus]);
+    if (day.challenge && day.challenge.met) rows.splice(-Object.keys(day.paid || {}).length - (day.late ? 1 : 0) || rows.length, 0, [t('day.challenge'), day.challenge.paid]);
     rows.push([t('wallet'), day.money]);
     if (day.lost) purse = Shop.newPurse();
     save();
     window.Account.saved();
+    // Every vehicle is empty in the morning. `sim` goes too: open() would keep the load that is still on it.
+    for (const key of Object.keys(stacks)) delete stacks[key];
+    sim = null;
     openNext();
     const { due, total } = Shop.bills(purse), days = due - purse.day, home = purse.home.id;
     const ahead = day.money < 0 ? debtNote() : total ? t(days ? 'day.billsIn' : 'day.billsTomorrow', { days, money: money(total) }) : '';
-    showCard(day.lost ? { title: t('lost.title', { day: day.day }), rows, home, note: t('lost.note', { n: Shop.PRICES.debtBills }), buttons: [[t('lost.again'), () => { openNext(); askWho(); }]] }
-      : { title: t('day.over', { day: day.day }), rows, home, mood: { moods: day.moods, happy: day.happy }, invite: !!day.paid, buttons: [[t('day.next', { day: purse.day }), openNext], toMarket()],
-        note: [t('day.delivered', { delivered: day.delivered, orders: day.orders }), day.doctor ? t('day.ill') : '', contractNote(day), ahead].filter(Boolean).join(' ') });
+    showCard(day.lost ? { title: t('lost.title', { day: day.day }), rows, home, dares: dareDay(day), note: t('lost.note', { n: Shop.PRICES.debtBills }), buttons: [[t('lost.again'), () => { openNext(); askWho(); }]] }
+      : { title: t('day.over', { day: day.day }), rows, home, mood: { moods: day.moods, happy: day.happy }, dares: dareDay(day), invite: !!day.paid, buttons: [[t('day.next', { day: purse.day }), openNext], toMarket()],
+        note: [t('day.delivered', { delivered: day.delivered, orders: day.orders }), day.doctor ? t('day.ill') : '', contractNote(day), stockNote(), ahead].filter(Boolean).join(' ') });
+  }
+
+  function stockNote() {
+    const { many, few, fresh } = Shop.stockNews(purse), names = (types) => types.map((type) => ITEMS[type].name.toLowerCase()).join(', ');
+    return [fresh.length && t('day.fresh', { items: names(fresh) }), many.length && t('day.plenty', { items: names(many) }), few.length && t('day.scarce', { items: names(few) })].filter(Boolean).join(' ');
   }
 
   function contractNote({ contract: c, paid }) {
@@ -648,7 +694,30 @@
       openMarket();
       afterMarket = () => enterHome(at);
     },
+    out() {
+      const { at } = home;
+      $('room').hidden = true;
+      openOuting(() => enterHome(at));
+    },
+    tempting: () => Object.keys(Shop.OUTINGS).some((id) => window.Outing.worthIt(purse, id)),
   });
+
+  // ---- going out ----
+  let afterOuting = openNext; // home when the player came from home
+  const outing = window.Outing.create({ purse: () => purse, save, status: statusParts, picture: Art.url, drawPlayer, leave: closeOuting });
+  function openOuting(after = openNext) {
+    if (sim.phase === 'drive' || sim.phase === 'settle' || purse.today.crash) return;
+    afterOuting = after;
+    $('result').hidden = true;
+    $('outing').hidden = false;
+    outing.open();
+  }
+  function closeOuting() {
+    $('outing').hidden = true;
+    drawStatus();
+    afterOuting();
+    window.Account.saved();
+  }
 
   // ---- the wedding ----
   for (const who of Shop.RIDERS) {
@@ -813,7 +882,32 @@
     if (def.r) { disc(0, 0, def.r, def.color); line(0, 0, def.r, 0); return; }
     rect(0, 0, def.w, def.h, def.color);
   }
-  const drawItem = (item) => Art.draw(ctx, item.type) || drawItemShape(item.def);
+  function drawItem(item) {
+    if (!Art.draw(ctx, item.type)) drawItemShape(item.def);
+    if (item.broken) drawBroken(item);
+  }
+  // Cracks over goods that broke, and yolk running out of the eggs.
+  const YOLK = [[-0.17, 0.16], [-0.04, 0.09], [0.08, 0.2], [0.19, 0.12]];
+  function drawBroken({ type, def }) {
+    const { w, h } = def;
+    ctx.save(); ctx.lineCap = ctx.lineJoin = 'round';
+    if (type === 'trung') {
+      ctx.fillStyle = '#ffb81f';
+      ctx.beginPath(); ctx.ellipse(0, h / 2, w * 0.46, 0.045, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#ffb81f'; ctx.lineWidth = 0.045;
+      for (const [x, drip] of YOLK) line(x, h / 2, x, h / 2 - drip);
+    }
+    ctx.beginPath(); ctx.rect(-w / 2, -h / 2, w, h); ctx.clip(); // the cracks stay on the thing
+    for (const [colour, width] of [['#fff', 0.022], ['#2b2d42', 0.01]]) {
+      ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.beginPath();
+      for (const s of [-1, 1]) for (const k of [0.45, 0.8]) {
+        ctx.moveTo(s * w * 0.05, h * 0.5); ctx.lineTo(s * w * k * 0.3, h * 0.2);
+        ctx.lineTo(s * w * k * 0.38, h * 0.35); ctx.lineTo(s * w * k * 0.55, -h * 0.35);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   // The shapes of the physics, for the moment before the pictures are there.
   function drawCarShapes({ frame, rack, rider }) {
@@ -1133,6 +1227,7 @@
   function readEvents() {
     for (const e of sim.events) {
       if (e.type === 'fell') { say(t('say.fell', { item: e.item.def.name.toLowerCase(), money: money(Math.round(e.item.price * TUNE.dropRate)) }), 2); shake = 0.3; }
+      else if (e.type === 'broke') { say(t('say.broke', { item: e.item.def.name.toLowerCase(), money: money(Math.round(e.item.price * TUNE.dropRate)) }), 2); shake = 0.3; }
       else if (e.type === 'frayed') say(t('say.frayed', { left: Math.ceil((1 - e.item.wear) * 100) }), 1.2);
       else if (e.type === 'snapped') say(t('say.snapped'));
       else if (e.type === 'empty') say(t('say.empty'), 2.5);
@@ -1178,6 +1273,7 @@
     if (!$('who').hidden) for (const b of $('w-riders').children) drawFigure(b.firstChild, { ...Shop.look(purse), who: b.dataset.who, hat: null }); // the caps tell them apart
     if (!$('market').hidden) market.frame();
     if (!$('room').hidden) home.frame();
+    if (!$('outing').hidden) outing.frame();
     requestAnimationFrame(frame);
   }
 
@@ -1226,6 +1322,10 @@
       if (!e.repeat && (e.code === 'Escape' || e.code === 'KeyM')) closeMarket(); else market.key(e);
       return;
     }
+    if (!$('outing').hidden) {
+      if (!e.repeat && e.code === 'Escape') closeOuting(); else outing.key(e);
+      return;
+    }
     if (!$('room').hidden) {
       if (!e.repeat && (e.code === 'Escape' || e.code === 'KeyH')) leaveHome(); else home.key(e);
       return;
@@ -1264,6 +1364,7 @@
     if (sim) { snapCamera(); if (sim.phase !== 'done') sizeMap(); }
     if (!$('market').hidden) market.resized();
     if (!$('room').hidden) home.resized();
+    if (!$('outing').hidden) outing.resized();
   }
   addEventListener('resize', resize);
   // The last moment to write down a trip before the page goes away.

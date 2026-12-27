@@ -14,6 +14,7 @@
     throttleRamp: 0.35,     // s from no gas to full gas
     suspensionDamping: 0.6,
     cargoFriction: 0.85,
+    cargoBounce: 0.05,
     // rad: past this the bike has tipped over. A motorbike that rears up comes to rest on its tail at 1.2 to
     // 1.35, so it must be well below that; the steepest hill is about 0.3.
     flipAngle: 1,
@@ -105,9 +106,14 @@
   // burn: the fuel it uses, times this.
   // tips: the tip of the customer, times this.
   // clock: seconds the customer already waited, from a trip with the same order that was stopped halfway.
+  // cargo: the kinds of goods of the order, null for the usual list of the road.
   // stock: how many goods of each kind the depot has left today, null for as many as the order wants.
-  const KIT = { rate: 1, tips: 1, clock: 0, stock: null, vehicle: 'xemay', straps: 0, fuel: null, energy: 1, water: 0, engine: false, shocks: false, brakes: false, burn: 1 };
+  const KIT = { rate: 1, tips: 1, clock: 0, cargo: null, stock: null, vehicle: 'xemay', straps: 0, fuel: null, energy: 1, water: 0, engine: false, shocks: false, brakes: false, burn: 1 };
 
+  // What makes a kind behave in its own way, each one only where it is given:
+  // grip: friction instead of TUNE.cargoFriction. bounce: how much it jumps back, 0 to 1, instead of TUNE.cargoBounce.
+  // low: how far the centre of its weight is below the middle, m. wind: N per (m/s)² of the wind of the ride, so it blows off.
+  // fragile: N, a harder knock or a heavier load on top breaks it on the way. It stays on the vehicle and pays like a lost one.
   const ITEMS = {
     mi:   { w: 0.45, h: 0.32, mass: 7,  price: 40,  color: '#e4572e' },
     gao:  { w: 0.75, h: 0.26, mass: 25, price: 60,  color: '#efe3c2' },
@@ -118,6 +124,13 @@
     tu:   { w: 0.55, h: 1.05, mass: 30, price: 200, color: '#d9dee2' },
     xi:   { w: 0.7,  h: 0.22, mass: 50, price: 90,  color: '#b8b2a7' },
     go:   { w: 1.2,  h: 0.28, mass: 35, price: 150, color: '#a9713f' },
+    dua:   { r: 0.16,          mass: 6,  price: 45,  color: '#3f8f3a', bounce: 0.35 },
+    bia:   { w: 0.42, h: 0.3,  mass: 17, price: 65,  color: '#d8a21b', grip: 1.4 },
+    trung: { w: 0.48, h: 0.3,  mass: 8,  price: 75,  color: '#e8c9a0', fragile: 1100 },
+    tac:   { w: 0.48, h: 0.95, mass: 24, price: 150, color: '#f08a1c', low: 0.3 },
+    da:    { w: 0.7,  h: 0.25, mass: 32, price: 80,  color: '#bfe3f2', grip: 0.06 },
+    bong:  { r: 0.3,           mass: 1,  price: 85,  color: '#e8447a', bounce: 0.5, wind: 0.12 },
+    guong: { w: 1.1,  h: 0.14, mass: 13, price: 190, color: '#a8c8d0', fragile: 1000 },
   };
 
   // Road features: x is where it starts, measured from the start line.
@@ -231,9 +244,10 @@
       this.check = null;
       this.passed = new Set();  // bumps and holes the rear wheel has crossed
       this.events = [];         // read and cleared by the screen
-      const offered = Array(this.car.loads).fill(this.level.cargo).flat();
-      this.cargo = offered.map((type, id) => ({ id, type, def: ITEMS[type], price: Math.round(ITEMS[type].price * this.kit.rate), body: null, fallen: false, strap: null, wear: 0, size: null, seen: null }));
+      const offered = Array(this.car.loads).fill(this.kit.cargo || this.level.cargo).flat();
+      this.cargo = offered.map((type, id) => ({ id, type, def: ITEMS[type], price: Math.round(ITEMS[type].price * this.kit.rate), body: null, fallen: false, broken: false, strap: null, wear: 0, size: null, seen: null }));
       this.landed = new Set();
+      this.knocked = new Set(); // fragile goods that took too hard a knock in this step
 
       this.world = pl.World({ gravity: Vec2(0, -TUNE.gravity) });
       this.buildRoad();
@@ -243,6 +257,13 @@
         const other = a === this.ground ? b : b === this.ground ? a : null;
         const item = other && other.getUserData();
         if (item) this.landed.add(item);
+      });
+      this.world.on('post-solve', (c, { normalImpulses }) => {
+        const force = Math.max(...normalImpulses) / DT;
+        for (const f of [c.getFixtureA(), c.getFixtureB()]) {
+          const item = f.getBody().getUserData();
+          if (item && force > item.def.fragile) this.knocked.add(item);
+        }
       });
       for (let i = 0; i < 90; i++) this.world.step(DT, 10, 8); // let the suspension settle
     }
@@ -341,9 +362,14 @@
       const area = def.r ? Math.PI * def.r * def.r : def.w * def.h;
       const body = this.world.createDynamicBody({ position: Vec2(x, y), angle, angularDamping: 0.3 });
       body.createFixture(shapeOf(def), {
-        density: def.mass / area, friction: TUNE.cargoFriction, restitution: 0.05,
+        density: def.mass / area, friction: def.grip ?? TUNE.cargoFriction, restitution: def.bounce ?? TUNE.cargoBounce,
         filterCategoryBits: CAT.CARGO, filterMaskBits: CAT.GROUND | CAT.BIKE | CAT.CARGO | CAT.GATE,
       });
+      if (def.low) {
+        // The same weight and the same resistance to turning, only lower.
+        const inertia = def.mass * (def.w * def.w + def.h * def.h) / 12;
+        body.setMassData({ mass: def.mass, center: Vec2(0, -def.low), I: inertia + def.mass * def.low * def.low });
+      }
       body.setUserData(item);
       item.body = body;
     }
@@ -412,6 +438,24 @@
         }
         if (worst > TUNE.strapBreak && this.phase !== 'load') this.snap(item);
       }
+    }
+
+    // The wind of the ride pushes light, big goods back.
+    blow() {
+      for (const { def, body, fallen } of this.cargo) {
+        if (!def.wind || !body || fallen) continue;
+        const v = body.getLinearVelocity().x;
+        body.applyForceToCenter(Vec2(-def.wind * v * Math.abs(v), 0), true);
+      }
+    }
+
+    breakGoods() {
+      for (const item of this.knocked) {
+        if (this.phase === 'load' || item.fallen || item.broken) continue;
+        item.broken = true;
+        this.events.push({ type: 'broke', item });
+      }
+      this.knocked.clear();
     }
 
     snap(item) {
@@ -618,10 +662,12 @@
       else this.drive(false, this.phase === 'settle' ? 0.6 : 1);
 
       this.pullStraps();
+      this.blow();
       this.world.step(DT, 10, 8);
 
       for (const item of this.landed) this.touchGround(item);
       this.landed.clear();
+      this.breakGoods();
 
       if (this.phase === 'load') return;
       this.frayStraps();
@@ -653,12 +699,15 @@
 
     onBike() { return this.cargo.filter((i) => i.body && !i.fallen); }
 
-    value() { return this.onBike().reduce((s, i) => s + i.price, 0); }
+    // What the customer pays for: on the vehicle and in one piece.
+    intact() { return this.onBike().filter((i) => !i.broken); }
+
+    value() { return this.intact().reduce((s, i) => s + i.price, 0); }
 
     // Nothing the player does can save the trip any more: it arrived, lies on its side or lost everything.
     over() {
       return this.phase === 'settle' || this.phase === 'done' || this.tipping()
-        || (this.phase === 'drive' && this.cargo.some((i) => i.fallen) && !this.onBike().length);
+        || (this.phase === 'drive' && this.cargo.some((i) => i.fallen || i.broken) && !this.intact().length);
     }
     tipping() { return (this.phase === 'drive' || this.phase === 'settle') && this.flipTime > 0; }
 
@@ -681,7 +730,7 @@
       return {
         flipped, onTime, early, base, tip, dropFee, lateFee,
         total: base + tip - dropFee - lateFee, time: this.arriveTime,
-        delivered: flipped ? 0 : this.onBike().length,
+        delivered: flipped ? 0 : this.intact().length,
         loaded: loaded.length,
       };
     }

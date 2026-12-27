@@ -21,7 +21,10 @@
   // 12: the receivers get angry (`anger` and `sorry` in the purse, `by` in the crash of a day).
   // 13: happiness and the bath (`happy` and `beaten` in the purse, `washed`, `dust` and `moods` in `today`).
   // 14: loans (`good` and `borrowed` in the purse).
-  const VERSION = 14;
+  // 15: every order has its own mix of goods (`cargo` in every order).
+  // 16: going out (`visits` in the purse, `out` in `today`).
+  // 17: the challenge of the day (`challenge` and `row` in the purse).
+  const VERSION = 17;
   // Before version 1 the purse and every record had their own key. They are read once and never changed.
   const OLD_PURSE_KEY = 'cho-hang-purse', OLD_BEST_KEY = 'cho-hang-best-';
 
@@ -32,7 +35,7 @@
   function load(storage, roads) {
     const best = (read) => Array.from({ length: roads }, (_, i) => pay(read(i)));
     // A purse from before version 2 wakes up on its day and gets the orders of that day.
-    const old = (p) => (Shop.isWallet(p) ? Shop.morning(Object.assign(noLoans(p), { rider: null, ingredients: 0, helmet: false, home: Shop.rentedRoom(), company: null, family: Shop.single(), ...Shop.bare(), ...Shop.wardrobe(), ...Shop.peace(), ...Shop.cheer() })) : p);
+    const old = (p) => (Shop.isWallet(p) ? Shop.morning(Object.assign(noLoans(p), { rider: null, ingredients: 0, helmet: false, home: Shop.rentedRoom(), company: null, family: Shop.single(), ...Shop.bare(), ...Shop.wardrobe(), ...Shop.peace(), ...Shop.cheer(), ...Shop.unseen(), ...Shop.undared() })) : p);
     // Version 2 goes on with its day. A trip that tipped over back then had no bill, so it gets none now.
     const noCrash = (p) => {
       if (!Shop.isWallet(p)) return;
@@ -84,6 +87,23 @@
     };
     // Before version 14 nobody lent money, and nobody counted the orders that went well: three for every day behind the player.
     const noLoans = (p) => (Shop.isWallet(p) ? Object.assign(p, Shop.credit(), { good: Math.max(0, 3 * (Math.floor(p.day) - 1)) }) : p);
+    // Before version 15 every order of a road asked for the same goods. The orders that are drawn already keep them.
+    const sameGoods = (p) => {
+      if (!Shop.isWallet(p)) return;
+      for (const o of [p.orders, p.next].flatMap((list) => (Array.isArray(list) ? list : []))) if (o && Shop.ORDERS.from[o.road] !== undefined) o.cargo = [...Shop.goodsOf(o)];
+    };
+    // Before version 16 there was nowhere to go.
+    const stayedIn = (p) => {
+      if (!Shop.isWallet(p)) return;
+      Object.assign(p, Shop.unseen());
+      if (p.today && typeof p.today === 'object') p.today.out = 0;
+    };
+    // Before version 17 there was no challenge. A day that has begun gets one that its open orders can still meet.
+    const unasked = (p) => {
+      if (!Shop.isWallet(p)) return;
+      Object.assign(p, Shop.undared());
+      if (Shop.isPurse(p)) p.challenge = Shop.newChallenge(p);
+    };
     // Everybody starts in the same clothes. No version of its own: version 6 was played for a while without them.
     const dress = (p) => { if (Shop.isWallet(p) && p.clothes === undefined && p.worn === undefined) Object.assign(p, Shop.wardrobe()); };
     const purse = (p) => (Shop.isPurse(p) ? p : Shop.newPurse());
@@ -108,8 +128,11 @@
       if (save.v < 12) calm(save.purse);
       if (save.v < 13) neutral(save.purse);
       if (save.v < 14) noLoans(save.purse);
+      if (save.v < 15) sameGoods(save.purse);
+      if (save.v < 16) stayedIn(save.purse);
     }
     dress(save.purse);
+    if (save.v < 17) unasked(save.purse);
     // The next write replaces a damaged save: keep a copy to look into.
     if (!Shop.isPurse(save.purse)) storage.setItem(BROKEN_KEY, text);
     return { purse: purse(save.purse), best: best((i) => save.best && save.best[i]), newer: false };

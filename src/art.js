@@ -12,6 +12,9 @@
     mi: [-0.26, -0.19, 0.58, 0.45], gao: [-0.42, -0.17, 0.92, 0.4], ga: [-0.3, -0.27, 0.68, 0.6],
     mai: [-0.25, -0.42, 0.56, 0.92], gas: [-0.24, -0.24, 0.54, 0.56], nem: [-0.75, -0.15, 1.62, 0.42],
     tu: [-0.3, -0.55, 0.72, 1.2], xi: [-0.4, -0.15, 0.88, 0.36], go: [-0.66, -0.18, 1.42, 0.46],
+    dua: [-0.19, -0.19, 0.42, 0.42], bia: [-0.24, -0.18, 0.56, 0.48], trung: [-0.27, -0.18, 0.62, 0.48],
+    tac: [-0.28, -0.5, 0.62, 1.07], da: [-0.38, -0.155, 0.86, 0.42], bong: [-0.34, -0.34, 0.72, 0.74],
+    guong: [-0.6, -0.12, 1.32, 0.39],
     // roadside: awning beam from its centre, its post from the top, signs from the ground
     xa: [-1, -0.32, 2.16, 0.72], cot: [-0.12, -3.2, 0.26, 3.2],
     bien: [-0.45, -0.05, 0.94, 2.12], dich: [-0.4, -0.05, 2.2, 3.3],
@@ -72,6 +75,11 @@
 
   const images = {};
   const url = (name) => `src/art/${name}.webp`;
+  // The size of a picture that fills a box of w by h without being stretched.
+  function fit(name, w, h) {
+    const [, , bw, bh] = BOX[name], k = Math.min(w / bw, h / bh);
+    return [Math.round(bw * k), Math.round(bh * k)];
+  }
   // The picture, or null while it is loading: the game starts without waiting for it.
   function get(name) {
     if (!images[name]) { images[name] = new Image(); images[name].src = url(name); }
@@ -127,5 +135,5 @@
   // What the first road did not ask for, and the homes: those stand on a panel, not in the world, so they have no box.
   addEventListener('load', () => [...Object.keys(BOX), ...Object.keys(Shop.HOMES)].forEach(get));
 
-  window.Art = { BOX, look, url, get, draw, drawRider, drawPlayer, drawAsleep };
+  window.Art = { BOX, look, url, fit, get, draw, drawRider, drawPlayer, drawAsleep };
 })();

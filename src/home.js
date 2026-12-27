@@ -256,7 +256,8 @@
   }
 
   // host: what the home needs from the game: purse(), save(), status(), picture(name), drawFigure and drawCar as in market.js,
-  // drawPlayer(canvas, look, pose), drawAsleep(canvas, look, bed), market(), leave(), sleep().
+  // drawPlayer(canvas, look, pose), drawAsleep(canvas, look, bed), market(), out(), tempting(), leave(), sleep().
+  // tempting(): whether this is a good moment to go out.
   function create(host) {
     const $ = (id) => document.getElementById(id);
     const strip = $('h-strip'), room = $('h-room'), box = $('h-panel'), figure = el('canvas'), player = el('div', 'thing player', figure);
@@ -292,7 +293,10 @@
       b.onclick = () => enter(id);
       return b;
     });
-    $('h-jump').append(...chips);
+    // Going out is no panel of the room: it has a scene of its own (outing.js).
+    const outside = el('button', '', img('bongbay'), el('span', ''));
+    outside.onclick = () => { if (!asleep && !bathing) host.out(); };
+    $('h-jump').append(...chips, outside);
     Market.draggable(strip);
     $('h-close').onclick = host.leave;
 
@@ -435,6 +439,8 @@
         chips[i].classList.toggle('open', (id === 'bath' ? Shop.canBathe(p) : does.some((a) => !Shop.whyNot(p, a))));
         if (id === inside) chips[i].setAttribute('aria-current', true); else chips[i].removeAttribute('aria-current');
       });
+      outside.lastChild.textContent = t('out');
+      outside.classList.toggle('open', host.tempting());
       drawPanel(panel(inside, p, { ...host, sleep, bathe, bathing: !!bathing }));
       status.draw();
       if (inside === 'phone') host.save(); // tomorrow's orders are drawn by looking at them
@@ -514,5 +520,5 @@
     };
   }
 
-  return { ROOM, SIZE, PLACES, CHIPS, POSES, SHEET, spot, week, things, panel, lending, repaying, create };
+  return { ROOM, SIZE, kinPicture, PLACES, CHIPS, POSES, SHEET, spot, week, things, panel, lending, repaying, create };
 });
