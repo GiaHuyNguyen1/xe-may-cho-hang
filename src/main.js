@@ -222,14 +222,12 @@
     ];
   }
   function drawStatus() {
-    for (const id of ['status', 'm-status']) {
-      $(id).replaceChildren(...statusParts().map(([str, bad]) => {
-        const el = document.createElement('span');
-        el.textContent = str;
-        el.className = bad ? 'bad' : '';
-        return el;
-      }));
-    }
+    $('status').replaceChildren(...statusParts().map(([str, bad]) => {
+      const el = document.createElement('span');
+      el.textContent = str;
+      el.className = bad ? 'bad' : '';
+      return el;
+    }));
   }
 
   // ---- small map of the whole road ----
@@ -552,133 +550,44 @@
   }
 
   // ---- market ----
+  // One vehicle without load or driver, as wide as the canvas and standing on its lower edge.
+  function drawCar(canvas, vehicle) {
+    const { width, height } = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, g = canvas.getContext('2d');
+    const { r, rear, front } = VEHICLES[vehicle].wheels, [picture, size, behind] = WHEELS[vehicle], [x, y, w, h] = Art.BOX[vehicle];
+    const scale = Math.min(width / w, height / h) * dpr;
+    canvas.width = width * dpr; canvas.height = height * dpr;
+    g.translate(canvas.width / 2, canvas.height); g.scale(scale, -scale); g.translate(-x - w / 2, -y);
+    const wheel = (at) => { g.save(); g.translate(at, r - 0.6); g.scale(r / size, r / size); const done = Art.draw(g, picture); g.restore(); return done; };
+    if (behind) wheel(front);
+    const drawn = Art.draw(g, vehicle);
+    if (!behind) wheel(front);
+    return wheel(rear) && drawn;
+  }
+  const market = window.Market.create({
+    purse: () => purse, save, status: statusParts, picture: Art.url, drawFigure, drawCar, openWedding, openCompany,
+    // Where the things are that the next trip needs.
+    wanted() {
+      const parts = statusParts();
+      return [parts[2][1] && 'xang', parts[3][1] && 'com', !purse.water && 'taphoa'].filter(Boolean);
+    },
+  });
   let afterMarket = openNext; // where the player goes from there: home when they came from home
   function openMarket() {
     if (sim.phase === 'drive' || sim.phase === 'settle' || purse.today.crash) return; // no shopping from the hospital bed
-    drawMarket();
     $('market').hidden = false;
-    $('m-close').focus();
+    market.open();
   }
 
   // Load again with what was bought.
   function closeMarket() {
     $('market').hidden = true;
-    afterMarket();
-  }
-
-  // One piece of clothing: the player wearing it, close enough to see it.
-  const CLOSE_UP = { outfit: { x: 0.2, y: -0.5, h: 1.75 }, hat: { x: 0.13, y: 0.66, h: 0.56 }, mask: { x: 0.13, y: 0.66, h: 0.56 }, shoes: { x: 0.03, y: -0.53, h: 0.45 } };
-  let figures = []; // in the market, still to be drawn: see frame()
-  function clothesTile(g, button) {
-    const tile = document.createElement('div'), picture = document.createElement('canvas'), name = document.createElement('p');
-    name.textContent = g.name;
-    tile.append(picture, name, button);
-    figures.push([picture, { ...Shop.look(purse), [g.kind]: g.id }, CLOSE_UP[g.kind]]);
-    return tile;
-  }
-
-  function drawMarket() {
-    const focused = document.activeElement && document.activeElement.dataset.key;
-    const trade = (label, key, act, stop) => {
-      const b = button(label, () => { if (act()) { save(); drawMarket(); } });
-      b.dataset.key = key;
-      b.disabled = !!stop;
-      return b;
-    };
-    const row = (name, note, ...buttons) => {
-      const div = document.createElement('div'), words = document.createElement('p'), small = document.createElement('small');
-      div.className = 'row';
-      words.append(name, small);
-      small.textContent = note;
-      div.append(words, ...buttons);
-      return div;
-    };
-    const title = (str) => { const h = document.createElement('h2'); h.textContent = str; return h; };
-    const parts = [];
-    let group = null, kind = null;
-    figures = [];
-    for (const g of Shop.goods(purse)) {
-      if (g.group !== group) parts.push(title(group = g.group));
-      if (g.kind) {
-        if (!kind) parts.push(Object.assign(document.createElement('small'), { textContent: t('clothes.note') }));
-        if (g.kind !== kind) {
-          parts.push(Object.assign(document.createElement('h3'), { textContent: t(`kind.${kind = g.kind}`) }), document.createElement('div'));
-          parts.at(-1).className = 'clothes';
-        }
-        parts.at(-1).append(clothesTile(g, g.own ? trade(t(g.on ? 'clothes.off' : 'clothes.wear'), g.id, () => Shop.wear(purse, g.id))
-          : trade(g.stop || money(g.price), g.id, () => Shop.buy(purse, g.id), g.stop || g.price > purse.money)));
-        continue;
-      }
-      const buttons = [trade(g.stop || money(g.price), g.id, () => Shop.buy(purse, g.id), g.stop || g.price > purse.money)];
-      const car = g.id.startsWith('buy-') && g.id.slice(4);
-      if (car && purse.cars[car]) {
-        buttons.unshift(trade(t(car === purse.car ? 'ride.now' : 'ride'), 'ride-' + car, () => Shop.ride(purse, car), car === purse.car));
-      }
-      parts.push(row(g.name, g.note, ...buttons));
-    }
-    const idle = Shop.idleCars(purse).length, most = Shop.maxWorkers(purse);
-    parts.push(title(t('group.workers')), row(t('workers', { n: purse.workers }),
-      t('workers.note', { wage: money(Shop.PRICES.wage), idle }) + (purse.company ? `. ${raiseNote()} ${t('workers.next', { wage: money(Shop.wage(purse, purse.workers + 1)) })}` : '') + (most < Infinity ? `. ${t('workers.limit', { n: most })}` : ''),
-      trade(t('workers.fire'), 'fire', () => Shop.fire(purse), !purse.workers),
-      trade(t('workers.hire'), 'hire', () => Shop.hire(purse), !Shop.canHire(purse))));
-    parts.push(title(t('group.company')), companyRow(row));
-    parts.push(title(t('group.family')), ...Object.keys(Shop.FAMILY).map((id) => familyRow(id, row, trade)));
-    $('goods').replaceChildren(...parts);
     drawStatus();
-    const again = focused && $('goods').querySelector(`[data-key="${focused}"]:enabled`);
-    if (again) again.focus(); else if (focused) $('m-close').focus();
-  }
-
-  // What is needed for the thing in this row, the missing ones in red. group: of the texts.
-  function addNeeds(div, group, needs) {
-    for (const { what, have, need, ok } of needs) {
-      const show = what === 'money' ? money : String, el = document.createElement('small');
-      el.className = ok ? 'need' : 'need bad';
-      el.textContent = `${ok ? '✓' : '✗'} ${t(`${group}.${what}`, { have: show(have), need: show(need) })}`;
-      div.firstChild.append(el);
-    }
-    return div;
-  }
-
-  const raiseNote = () => t('workers.raise', { n: Shop.COMPANY.workers + 1, raise: money(Shop.COMPANY.raise) });
-
-  function companyRow(row) {
-    const { price, earns, office, bonus } = Shop.COMPANY, deal = Shop.contract(purse), cost = t('company.office', { office: money(office) });
-    if (deal) {
-      return row(purse.company.name, `${deal.done === null ? t('company.later', { day: deal.due + 1, goal: deal.goal, bonus: money(deal.bonus) })
-        : t('company.contract', { ...deal, bonus: money(deal.bonus) })} ${cost}`);
-    }
-    const open = button(money(price), openCompany);
-    open.dataset.key = 'company';
-    open.disabled = !Shop.canOpen(purse);
-    return addNeeds(row(t('company.new'), t('company.gives', { more: percent(earns - 1), bonus: money(bonus), office: money(office), raise: raiseNote() }), open),
-      'company', Shop.companyNeeds(purse));
-  }
-
-  function familyRow(id, row, trade) {
-    const { spouse, dog, cat } = Shop.FAMILY, { price, cost } = Shop.FAMILY[id], { family } = purse;
-    const values = { cost: money(cost), earns: money(spouse.earns), meal: money(Shop.mealPrice({ ...purse, family: { ...family, spouse: true } })),
-      from: percent(Shop.BREAKS), to: percent(dog.breaks), sleep: percent(cat.sleep) };
-    const full = id === 'cat' && Shop.HOMES[purse.home.id].sleep >= 1 ? ` ${t('cat.full')}` : '', note = id === 'baby' ? babyNote(values) : t(`${id}.gives`, values) + full;
-    if (Shop.has(purse, id)) return row(id === 'spouse' ? t(`spouse.${family.spouse}`) : t(id === 'baby' && Shop.atSchool(purse) ? 'baby.pupil' : id, { day: family.born }), note);
-    const get = id === 'spouse' ? button(money(price), openWedding) : trade(money(price), id, () => Shop.join(purse, id));
-    get.dataset.key = id;
-    get.disabled = !Shop.canJoin(purse, id);
-    return addNeeds(row(t(`${id}.new`), note, get), 'family', Shop.familyNeeds(purse, id));
-  }
-
-  // What a child costs now and later: before it is there, until school starts, and at school.
-  function babyNote(values) {
-    const { after, fee, rise, most } = Shop.SCHOOL, { chance, from, to } = Shop.DOCTOR, { due, items } = Shop.bills(purse);
-    const school = !Shop.has(purse, 'baby') ? t('baby.later', { days: after, fee: money(fee), rise: money(rise), most: money(most) })
-      : Shop.atSchool(purse) ? t('baby.fee', { fee: money(items.school), day: due })
-        : t('baby.school', { day: Shop.schoolDay(purse), fee: money(fee) });
-    return [t(Shop.atSchool(purse) ? 'baby.eats' : 'baby.gives', values), school, t('baby.doctor', { chance: percent(chance), from: money(from), to: money(to) })].join(' ');
+    afterMarket();
   }
 
   // ---- the wedding ----
   for (const who of Shop.RIDERS) {
-    const b = button('', () => { if (Shop.join(purse, 'spouse', who)) { save(); closeWedding(); } }), img = document.createElement('img');
+    const b = button('', () => { if (Shop.join(purse, 'spouse', who)) { save(); market.thank(); closeWedding(); } }), img = document.createElement('img');
     img.src = Art.url(SPOUSE[who]);
     img.alt = '';
     b.append(img, document.createElement('b'));
@@ -692,8 +601,7 @@
   }
   function closeWedding() {
     $('wedding').hidden = true;
-    drawMarket();
-    ($('goods').querySelector('[data-key="spouse"]:enabled') || $('m-close')).focus();
+    market.back('spouse');
   }
   $('g-cancel').onclick = closeWedding;
 
@@ -708,15 +616,14 @@
   }
   function closeCompany() {
     $('company').hidden = true;
-    drawMarket();
-    ($('goods').querySelector('[data-key="company"]:enabled') || $('m-close')).focus();
+    market.back('company');
   }
   $('f-cancel').onclick = closeCompany;
   $('f-name').oninput = () => { $('f-error').hidden = true; };
   $('company').firstElementChild.onsubmit = (e) => {
     e.preventDefault(); // no page load
     const name = Shop.cleanName($('f-name').value);
-    if (Shop.openCompany(purse, name)) { save(); closeCompany(); return; }
+    if (Shop.openCompany(purse, name)) { save(); market.thank(); closeCompany(); return; }
     $('f-error').textContent = name ? t('company.long', { n: [...name].length, most: Shop.COMPANY.name }) : t('company.empty');
     $('f-error').hidden = false;
     $('f-name').focus();
@@ -1146,7 +1053,7 @@
     if (sim.phase !== 'done') drawMap();
     if (!$('who').hidden) for (const b of $('w-riders').children) drawFigure(b.firstChild, { ...Shop.look(purse), who: b.dataset.who, hat: null }); // the caps tell them apart
     if (portrait && !$('result').hidden) portrait = !drawFigure($('r-player'), Shop.look(purse), AT_HOME);
-    if (!$('market').hidden) figures = figures.filter((f) => !drawFigure(...f));
+    if (!$('market').hidden) market.frame();
     requestAnimationFrame(frame);
   }
 
@@ -1190,7 +1097,7 @@
     if (!$('wedding').hidden) { if (e.code === 'Escape') closeWedding(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey || !$('who').hidden) return;
     if (!$('market').hidden) {
-      if (!e.repeat && (e.code === 'Escape' || e.code === 'KeyM')) closeMarket();
+      if (!e.repeat && (e.code === 'Escape' || e.code === 'KeyM')) closeMarket(); else market.key(e);
       return;
     }
     if (!$('result').hidden) { if (!e.repeat && e.code === 'KeyM') openMarket(); return; }
@@ -1225,6 +1132,7 @@
     canvas.width = view.w * dpr; canvas.height = view.h * dpr;
     portrait = !$('r-player').hidden;
     if (sim) { snapCamera(); if (sim.phase !== 'done') sizeMap(); }
+    if (!$('market').hidden) market.resized();
   }
   addEventListener('resize', resize);
   // The last moment to write down a trip before the page goes away.
