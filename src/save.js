@@ -16,7 +16,9 @@
   // 7: the player cooks at home (`ingredients` in the purse, `cooked` in `today`).
   // 8: the player can open a company (`company` in the purse).
   // 9: the player can marry, have a baby and keep pets (`family` in the purse).
-  const VERSION = 9;
+  // 10: the depot has a fixed stock for the day (`stock` in the purse, `used` in a trip).
+  // 11: things to do at home (`furniture`, `next` and `care` in the purse, `nap`, `evening` and `snapped` in `today`, `snapped` in `trip`).
+  const VERSION = 11;
   // Before version 1 the purse and every record had their own key. They are read once and never changed.
   const OLD_PURSE_KEY = 'cho-hang-purse', OLD_BEST_KEY = 'cho-hang-best-';
 
@@ -27,7 +29,7 @@
   function load(storage, roads) {
     const best = (read) => Array.from({ length: roads }, (_, i) => pay(read(i)));
     // A purse from before version 2 wakes up on its day and gets the orders of that day.
-    const old = (p) => (Shop.isWallet(p) ? Shop.morning(Object.assign(p, { rider: null, ingredients: 0, helmet: false, home: Shop.rentedRoom(), company: null, family: Shop.single(), ...Shop.wardrobe() })) : p);
+    const old = (p) => (Shop.isWallet(p) ? Shop.morning(Object.assign(p, { rider: null, ingredients: 0, helmet: false, home: Shop.rentedRoom(), company: null, family: Shop.single(), ...Shop.bare(), ...Shop.wardrobe() })) : p);
     // Version 2 goes on with its day. A trip that tipped over back then had no bill, so it gets none now.
     const noCrash = (p) => {
       if (!Shop.isWallet(p)) return;
@@ -55,6 +57,19 @@
     const noCompany = (p) => { if (Shop.isWallet(p)) p.company = null; };
     // Before version 9 everybody lived alone.
     const alone = (p) => { if (Shop.isWallet(p)) p.family = Shop.single(); };
+    // Before version 10 every order had goods of its own. The day goes on with the stock of its orders.
+    const noDepot = (p) => {
+      if (!Shop.isWallet(p)) return;
+      if (Array.isArray(p.orders) && p.orders.every((o) => o && Shop.ORDERS.from[o.road] !== undefined)) p.stock = Shop.makeStock(p);
+      if (p.trip && typeof p.trip === 'object') p.trip.used = {};
+    };
+    // Before version 11 one could only cook at home, and nobody counted the straps that broke today.
+    const bareHome = (p) => {
+      if (!Shop.isWallet(p)) return;
+      Object.assign(p, Shop.bare());
+      if (p.today && typeof p.today === 'object') Object.assign(p.today, Shop.atHome(), { evening: p.today.cooked ? ['cook'] : [] });
+      if (p.trip && typeof p.trip === 'object') p.trip.snapped = 0;
+    };
     // Everybody starts in the same clothes. No version of its own: version 6 was played for a while without them.
     const dress = (p) => { if (Shop.isWallet(p) && p.clothes === undefined && p.worn === undefined) Object.assign(p, Shop.wardrobe()); };
     const purse = (p) => (Shop.isPurse(p) ? p : Shop.newPurse());
@@ -74,6 +89,8 @@
       if (save.v < 7) noKitchen(save.purse);
       if (save.v < 8) noCompany(save.purse);
       if (save.v < 9) alone(save.purse);
+      if (save.v < 10) noDepot(save.purse);
+      if (save.v < 11) bareHome(save.purse);
     }
     dress(save.purse);
     // The next write replaces a damaged save: keep a copy to look into.

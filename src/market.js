@@ -129,28 +129,66 @@
     return [t(Shop.atSchool(purse) ? 'baby.eats' : 'baby.gives', values), school, t('baby.doctor', { chance: percent(chance), from: money(from), to: money(to) })].join(' ');
   }
 
+  // ---- shared with the home ----
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function el(tag, className, ...children) {
+    const e = document.createElement(tag);
+    e.className = className;
+    e.append(...children);
+    return e;
+  }
+  // A mouse drags a wide strip and its wheel moves it; a finger scrolls it by itself.
+  function draggable(strip) {
+    let grip = null;
+    strip.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) strip.scrollLeft += e.deltaY; }, { passive: true });
+    strip.onpointerdown = (e) => { if (e.pointerType === 'mouse' && e.button === 0) grip = { x: e.clientX, left: strip.scrollLeft }; };
+    strip.onpointermove = (e) => {
+      if (!grip) return;
+      if (!e.buttons) { grip = null; return; } // let go outside the window
+      const dx = e.clientX - grip.x;
+      if (Math.abs(dx) > 6 && !strip.hasPointerCapture(e.pointerId)) strip.setPointerCapture(e.pointerId); // from here on it is no click
+      if (strip.hasPointerCapture(e.pointerId)) strip.scrollLeft = grip.left - dx;
+    };
+    strip.onpointerup = strip.onpointercancel = () => { grip = null; };
+  }
+  // The numbers on top. draw(): the ones that have just changed light up, and spent money falls out of the wallet.
+  // said: where a screen reader hears what was paid.
+  function statusLine(host, box, said) {
+    let seen = null; // money and other numbers when they were last drawn
+    return {
+      forget() { seen = null; said.textContent = ''; },
+      draw() {
+        const parts = host.status(), wallet = host.purse().money, spent = seen ? seen.money - wallet : 0;
+        box.replaceChildren(...parts.map(([text, bad], i) => {
+          const e = el('span', bad ? 'bad' : '', text);
+          if (seen && seen.parts[i] && seen.parts[i][0] !== text) e.classList.add('new');
+          if (i === 1 && spent > 0) {
+            e.append(el('i', 'spent', `−${money(spent)}`));
+            e.lastChild.setAttribute('aria-hidden', true);
+          }
+          return e;
+        }));
+        if (spent > 0) said.textContent = t('market.paid', { money: money(spent), left: money(wallet) });
+        seen = { money: wallet, parts };
+      },
+    };
+  }
+
   // ---- on screen ----
   // host: what the market needs from the game: purse(), save(), status() → [[text, bad]], wanted() → the stalls the player should not pass,
   // picture(name) → its address, drawFigure and drawCar (true once drawn), openWedding(), openCompany().
   function create(host) {
     const $ = (id) => document.getElementById(id);
     const strip = $('m-strip'), street = $('m-street'), counter = $('m-counter'), player = $('m-player');
+    const status = statusLine(host, $('m-status'), $('m-said'));
     let at = 0;            // the stall the player stands at
     let inside = null;     // the stall whose counter is on screen
     let chosen = null;     // key of the ware picked up from the counter
     let thanked = false;   // the keeper has just sold something
-    let seen = null;       // money and other numbers when they were last drawn
     let bag = 0;           // things bought on this visit
     let drawings = [];     // canvases still waiting for their pictures
     let resting = 0;       // timer: the player stops walking
 
-    const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-    function el(tag, className, ...children) {
-      const e = document.createElement(tag);
-      e.className = className;
-      e.append(...children);
-      return e;
-    }
     function img(name, className = '') {
       const e = el('img', className);
       e.src = host.picture(name);
@@ -208,18 +246,7 @@
       const near = Math.round(x / places[0].offsetWidth);
       if (near !== at && places[near]) { at = near; mark(); }
     };
-    strip.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) strip.scrollLeft += e.deltaY; }, { passive: true });
-    // A mouse drags the street; a finger scrolls it by itself.
-    let grip = null;
-    strip.onpointerdown = (e) => { if (e.pointerType === 'mouse' && e.button === 0) grip = { x: e.clientX, left: strip.scrollLeft }; };
-    strip.onpointermove = (e) => {
-      if (!grip) return;
-      if (!e.buttons) { grip = null; return; } // let go outside the window
-      const dx = e.clientX - grip.x;
-      if (Math.abs(dx) > 6 && !strip.hasPointerCapture(e.pointerId)) strip.setPointerCapture(e.pointerId); // from here on it is no click
-      if (strip.hasPointerCapture(e.pointerId)) strip.scrollLeft = grip.left - dx;
-    };
-    strip.onpointerup = strip.onpointercancel = () => { grip = null; };
+    draggable(strip);
 
     // ---- the counter ----
     function enter(id) {
@@ -287,23 +314,6 @@
       };
     }
 
-    // The numbers on top; the ones that have just changed light up, and spent money falls out of the wallet.
-    function drawStatus() {
-      const parts = host.status(), wallet = host.purse().money, spent = seen ? seen.money - wallet : 0;
-      $('m-status').replaceChildren(...parts.map(([text, bad], i) => {
-        const e = el('span', bad ? 'bad' : '', text);
-        if (seen && seen.parts[i] && seen.parts[i][0] !== text) e.classList.add('new');
-        if (i === 1 && spent > 0) {
-          e.append(el('i', 'spent', `−${money(spent)}`));
-          e.lastChild.setAttribute('aria-hidden', true);
-        }
-        return e;
-      }));
-      if (spent > 0) $('m-said').textContent = t('market.paid', { money: money(spent), left: money(wallet) });
-      seen = { money: wallet, parts };
-      $('m-basket').dataset.n = bag || '';
-    }
-
     function draw() {
       const active = document.activeElement, focused = active && (active.dataset.key || active.dataset.ware);
       drawings = [[player, (canvas) => host.drawFigure(canvas, Shop.look(host.purse()))]];
@@ -324,7 +334,8 @@
       drawings.push([places[STALLS.findIndex((s) => s.id === 'banxe')].querySelector('.sample'), (canvas) => host.drawCar(canvas, 'bagac')]);
       mark();
       if (inside) drawCounter();
-      drawStatus();
+      status.draw();
+      $('m-basket').dataset.n = bag || '';
       if (!focused || !inside) return;
       const again = counter.querySelector(`[data-key="${focused}"]:enabled, [data-ware="${focused}"]`);
       if (again) again.focus({ preventScroll: true }); else focusWare();
@@ -348,8 +359,8 @@
 
     return {
       open() {
-        inside = null; seen = null; bag = 0; at = 0;
-        $('m-said').textContent = '';
+        inside = null; bag = 0; at = 0;
+        status.forget();
         draw();
         walk(0, false);
         places[0].firstChild.focus({ preventScroll: true });
@@ -382,5 +393,5 @@
     };
   }
 
-  return { STALLS, stallOf, wares, create };
+  return { STALLS, SPOUSE, CLOSE_UP, stallOf, wares, create, el, calm, draggable, statusLine };
 });

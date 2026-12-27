@@ -75,7 +75,7 @@
     const order = purse.orders[index];
     levelIndex = order.road;
     sim = new Game(levelIndex, Shop.kit(purse, order));
-    sim.restore(stacks[stackKey()] || []);
+    const whole = sim.restore(stacks[stackKey()] || []);
     heldAngle = 0;
     held = nextUnplaced();
     tying = false;
@@ -87,6 +87,7 @@
     afterMarket = openNext;
     snapCamera();
     refresh();
+    return whole;
   }
 
   // The order on screen if it is still open, else the next one. None left: the evening.
@@ -132,7 +133,7 @@
         $('result').hidden = true;
         if (loading) { save(); go(); } else { track(); refresh(); }
       }]);
-    const back = () => { if (!loading) { track(); closeTrip(); } open(orderIndex); };
+    const back = () => { if (!loading) { track(); closeTrip(); } openNext(); };
     showCard({
       title: t(`spent.${spent}`),
       note: [t(`spent.${spent}Note`, { car: name.toLowerCase(), fuel: one(sim.car.tank * Shop.RESCUE.can) }), loading ? '' : t('spent.backNote')].filter(Boolean).join(' '),
@@ -148,8 +149,9 @@
     track();
     if (sim.over()) { sim.stop(); refresh(); return; }
     const { pay, fine } = closeTrip();
-    open(orderIndex);
-    go();
+    // Goods that fell off are gone for today: with a gap in the stack the player loads again, or goes on without goods.
+    if (!Shop.canTake(purse, orderIndex)) { openNext(); return; }
+    if (open(orderIndex)) go();
     if (pay) say(t('say.dropFee', { money: money(-pay) }), 2.5);
     if (fine) say(t('say.finePaid', { money: money(fine) }), 2.5);
   }
@@ -172,7 +174,7 @@
 
   // The next item to place: one more of the same kind if there is any.
   const nextUnplaced = (type) => {
-    const free = sim.cargo.filter((c) => !c.body);
+    const free = sim.cargo.filter((c) => !c.body && sim.left(c.type) > 0);
     const i = free.find((c) => c.type === type) || free[0];
     return i ? i.id : null;
   };
@@ -296,7 +298,7 @@
     const lines = [['b', who.name], ['span', LEVELS[order.road].name],
       done ? ['strong', t('order.done', { delivered: done.delivered, loaded: done.loaded, pay: signed(done.pay) })]
         : Shop.canTake(purse, i) ? ['strong', t('order.pays', { money: money(Shop.orderValue(purse, order)) }) + (order.clock ? t('order.waited', { seconds: Math.ceil(order.clock) }) : '')]
-          : ['strong', t('order.noAccess')]];
+          : ['strong', t(Shop.fits(LEVELS[order.road], purse.car) ? 'order.soldOut' : 'order.noAccess')]];
     if (on) lines.push(['q', who.lines.cho]);
     b.append(face, ...lines.map(([tag, str]) => { const el = document.createElement(tag); el.textContent = str; return el; }));
     b.className = on ? 'on' : done ? 'done' : '';
@@ -309,17 +311,18 @@
     $('orders').replaceChildren(...purse.orders.map(orderCard));
     const kinds = [...new Set(sim.cargo.map((i) => i.type))];
     $('items').replaceChildren(...kinds.map((type) => {
-      const all = sim.cargo.filter((i) => i.type === type), free = all.filter((i) => !i.body);
+      const all = sim.cargo.filter((i) => i.type === type), free = all.filter((i) => !i.body), left = sim.left(type);
       const { def } = all[0];
       const b = button(def.name, () => { held = free[0].id; heldAngle = 0; tying = false; drawTray(); });
       const s = document.createElement('small');
-      s.textContent = t('item.info', { price: money(all[0].price), mass: def.mass, free: free.length, all: all.length });
+      s.textContent = t(sim.offered(type) ? 'item.info' : 'item.soldOut', { price: money(all[0].price), mass: def.mass, free: left, all: sim.offered(type) });
       b.append(s);
       b.style.backgroundImage = `url(${Art.url(type)})`;
-      b.disabled = !free.length;
+      b.disabled = left < 1;
       b.className = held !== null && sim.cargo[held].type === type && !tying ? 'on' : '';
       return b;
     }));
+    $('stock').textContent = t('stock', { n: Shop.stockLeft(purse) - sim.cargo.filter((i) => i.body).length });
     drawStatus();
     drawHint();
     $('go').disabled = !sim.cargo.some((i) => i.body);
@@ -344,8 +347,8 @@
   }
 
   // ---- the panel after a trip, before bed and in the morning ----
-  // who: [receiver, mood]. home: id of the home to show. player: the player stands in front of it. rows: [label, amount in k]. buttons: [label, what it does], the main one first.
-  function showCard({ title, note = '', who, home, player = false, rows = [], buttons }) {
+  // who: [receiver, mood]. home: id of the home to show. rows: [label, amount in k]. buttons: [label, what it does], the main one first.
+  function showCard({ title, note = '', who, home, rows = [], buttons }) {
     $('r-title').textContent = title;
     $('r-note').textContent = note;
     $('r-who').hidden = !who;
@@ -358,10 +361,8 @@
     $('r-home').hidden = !home;
     if (home) {
       $('r-home').style.backgroundImage = `url(${Art.url(home)})`;
-      $('r-home').setAttribute('aria-label', player ? t('home.scene', { home: Shop.HOMES[home].name }) : Shop.HOMES[home].name);
+      $('r-home').setAttribute('aria-label', Shop.HOMES[home].name);
     }
-    $('r-player').hidden = !player;
-    portrait = player;
     $('r-rows').replaceChildren(...rows.map(([label, amount]) => {
       const tr = document.createElement('tr');
       for (const c of [label, money(amount)]) { const td = document.createElement('td'); td.textContent = c; tr.append(td); }
@@ -447,37 +448,28 @@
 
   function showEvening() {
     if (purse.today.crash) { showCrash(); return; }
-    const left = purse.orders.filter((o) => !o.done).length;
-    showCard({ title: t(left ? 'evening.stuck' : 'evening.done'),
-      note: left ? t('evening.stuckNote', { n: left, car: VEHICLES[purse.car].name.toLowerCase() }) : t('evening.doneNote'),
+    const open = purse.orders.filter((o) => !o.done), left = open.length;
+    const soldOut = open.some((o) => Shop.fits(LEVELS[o.road], purse.car)); // else it is the vehicle that does not get in
+    showCard({ title: t(soldOut ? 'evening.soldOut' : left ? 'evening.stuck' : 'evening.done'),
+      note: soldOut ? t('evening.soldOutNote', { n: left }) : left ? t('evening.stuckNote', { n: left, car: VEHICLES[purse.car].name.toLowerCase() }) : t('evening.doneNote'),
       rows: [[t('wallet'), purse.money]], buttons: [toBed(), toMarket()] });
   }
 
-  // The evening at home: cook, eat, sleep. Sleep loses the open orders, so the way back to work comes first while there are any.
-  function goHome() {
+  // The home, between two orders or for the evening. The market leads back there when the player came from home.
+  function goHome() { enterHome(); }
+  function enterHome(panel) {
     if (sim.phase === 'drive' || sim.phase === 'settle' || purse.today.crash) return; // the night of a crash is in the hospital
-    const left = purse.orders.filter((_, i) => Shop.canTake(purse, i)).length;
-    const { cooked } = purse.today, energy = Shop.wakeUp(purse), hungry = energy < 1, canCook = Shop.canCook(purse);
-    const { spouse } = purse.family, dinner = Shop.dinner(purse);
-    const food = cooked ? t('home.eaten')
-      : dinner ? t(dinner.price ? `home.dinner.${spouse}` : `home.leftover.${spouse}`, { money: money(dinner.price) })
-      : spouse ? t('home.noDinner', { money: money(Shop.mealPrice(purse)), energy: percent(energy) })
-      : !hungry ? t('home.rested') : canCook ? t('home.canCook', { n: purse.ingredients, energy: percent(energy) })
-      : t('home.noFood', { energy: percent(energy), money: money(Shop.mealPrice(purse)) });
-    const bed = [t('home.sleep'), sleep], kitchen = canCook ? [t('home.cook'), cook] : hungry && !spouse && [t('market'), openMarket];
-    showCard({ title: t('home.title'), note: [left ? t('home.note', { n: left }) : '', food].join(' ').trim(), home: purse.home.id, player: true,
-      rows: [[t('wallet'), purse.money]],
-      buttons: [left && [t('home.stay'), openNext], ...(canCook && hungry ? [kitchen, bed] : [bed, kitchen])].filter(Boolean) });
-    afterMarket = goHome;
+    $('result').hidden = true;
+    $('room').hidden = false;
+    home.open(panel);
   }
-
-  function cook() {
-    Shop.cook(purse);
-    save();
-    goHome();
+  function leaveHome() {
+    $('room').hidden = true;
+    openNext();
   }
 
   function sleep() {
+    $('room').hidden = true;
     const day = Shop.endDay(purse), earned = day.crew.reduce((sum, c) => sum + c.earned, 0), wages = day.crew.reduce((sum, c) => sum + c.wage, 0);
     const rows = [[t('day.trips'), day.trips]];
     if (day.fines) rows.push([t('day.fines'), -day.fines]);
@@ -525,10 +517,7 @@
 
   // The player on the motorbike. view: middle, bottom and height of what the canvas shows, in metres from the chassis.
   // False while a picture is loading.
-  const FIGURE = { x: 0.25, y: -0.65, h: 2.15 }, AT_HOME = { x: -0.75, y: -0.68, h: 3.3 };
-  const SPOUSE = { nu: 'vo', nam: 'chong' }; // the picture of each
-  const PLACES = { spouse: -1.95, baby: -2.6, dog: -3.3, cat: 1.75 }; // of the family at home, on the ground beside the motorbike
-  let portrait = false; // the player at home, still to be drawn: see frame()
+  const FIGURE = { x: 0.25, y: -0.65, h: 2.15 };
   function drawFigure(canvas, look, view = FIGURE) {
     const { width, height } = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, g = canvas.getContext('2d');
     const { r, rear, front } = VEHICLES.xemay.wheels, scale = height * dpr / view.h;
@@ -536,17 +525,16 @@
     g.translate(canvas.width / 2, canvas.height); g.scale(scale, -scale); g.translate(-view.x, -view.y);
     for (const x of [rear, front]) { g.save(); g.translate(x, r - 0.6); Art.draw(g, 'banh'); g.restore(); }
     const drawn = Art.draw(g, 'xemay');
-    if (view !== AT_HOME) return drawn && Art.drawRider(g, 'xemay', look);
-    if (purse.company) drawSign('xemay', purse.company.name, g); // the others look at the player, not at the motorbike
-    let all = drawn && Art.drawRider(g, 'xemay', look);
-    const pictures = { spouse: SPOUSE[purse.family.spouse], baby: Shop.atSchool(purse) ? 'hocsinh' : 'be', dog: 'cho', cat: 'meo' };
-    for (const [id, x] of Object.entries(PLACES)) {
-      if (!Shop.has(purse, id)) continue;
-      g.save(); g.translate(x, -0.6);
-      all = Art.draw(g, pictures[id]) && all;
-      g.restore();
-    }
-    return all;
+    return drawn && Art.drawRider(g, 'xemay', look);
+  }
+
+  // The player at home, sitting, as wide as the canvas and with the feet on its lower edge.
+  function drawSeated(canvas, look) {
+    const { width, height } = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, g = canvas.getContext('2d');
+    const scale = height * dpr / 1.75; // from the shoes to the top of a hat
+    canvas.width = width * dpr; canvas.height = height * dpr;
+    g.translate(canvas.width / 2, canvas.height); g.scale(scale, -scale); g.translate(-0.12, 0.5);
+    return Art.drawRider(g, 'xemay', look);
   }
 
   // ---- market ----
@@ -585,10 +573,21 @@
     afterMarket();
   }
 
+  // ---- home ----
+  const home = window.Home.create({
+    purse: () => purse, save, status: statusParts, picture: Art.url, drawFigure, drawCar, drawSeated, sleep, leave: leaveHome,
+    market() {
+      const { at } = home;
+      $('room').hidden = true;
+      openMarket();
+      afterMarket = () => enterHome(at);
+    },
+  });
+
   // ---- the wedding ----
   for (const who of Shop.RIDERS) {
     const b = button('', () => { if (Shop.join(purse, 'spouse', who)) { save(); market.thank(); closeWedding(); } }), img = document.createElement('img');
-    img.src = Art.url(SPOUSE[who]);
+    img.src = Art.url(window.Market.SPOUSE[who]);
     img.alt = '';
     b.append(img, document.createElement('b'));
     b.lastChild.dataset.text = `wedding.${who}`;
@@ -1052,8 +1051,8 @@
     draw();
     if (sim.phase !== 'done') drawMap();
     if (!$('who').hidden) for (const b of $('w-riders').children) drawFigure(b.firstChild, { ...Shop.look(purse), who: b.dataset.who, hat: null }); // the caps tell them apart
-    if (portrait && !$('result').hidden) portrait = !drawFigure($('r-player'), Shop.look(purse), AT_HOME);
     if (!$('market').hidden) market.frame();
+    if (!$('room').hidden) home.frame();
     requestAnimationFrame(frame);
   }
 
@@ -1100,6 +1099,10 @@
       if (!e.repeat && (e.code === 'Escape' || e.code === 'KeyM')) closeMarket(); else market.key(e);
       return;
     }
+    if (!$('room').hidden) {
+      if (!e.repeat && (e.code === 'Escape' || e.code === 'KeyH')) leaveHome(); else home.key(e);
+      return;
+    }
     if (!$('result').hidden) { if (!e.repeat && e.code === 'KeyM') openMarket(); return; }
     const k = DRIVE_KEYS[e.code];
     if (k) { keys[k] = true; e.preventDefault(); return; }
@@ -1108,6 +1111,7 @@
     if (e.code === 'KeyR') { if (sim.phase === 'load') turn(); else retry(); }
     if (e.code === 'KeyF') sim.drink();
     if (e.code === 'KeyM') openMarket();
+    if (e.code === 'KeyH') goHome();
     // A focused button handles Enter by itself.
     if (e.code === 'Enter' && sim.phase === 'load' && e.target.tagName !== 'BUTTON') go();
   });
@@ -1130,9 +1134,9 @@
     const dpr = window.devicePixelRatio || 1;
     view.w = innerWidth; view.h = innerHeight;
     canvas.width = view.w * dpr; canvas.height = view.h * dpr;
-    portrait = !$('r-player').hidden;
     if (sim) { snapCamera(); if (sim.phase !== 'done') sizeMap(); }
     if (!$('market').hidden) market.resized();
+    if (!$('room').hidden) home.resized();
   }
   addEventListener('resize', resize);
   // The last moment to write down a trip before the page goes away.

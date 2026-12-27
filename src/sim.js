@@ -102,8 +102,10 @@
 
   // What the bike and the rider start a trip with. The market changes it (shop.js).
   // No fuel given means a full tank. rate: what the order pays, as a share of the price list in ITEMS.
+  // burn: the fuel it uses, times this.
   // clock: seconds the customer already waited, from a trip with the same order that was stopped halfway.
-  const KIT = { rate: 1, clock: 0, vehicle: 'xemay', straps: 0, fuel: null, energy: 1, water: 0, engine: false, shocks: false, brakes: false };
+  // stock: how many goods of each kind the depot has left today, null for as many as the order wants.
+  const KIT = { rate: 1, clock: 0, stock: null, vehicle: 'xemay', straps: 0, fuel: null, energy: 1, water: 0, engine: false, shocks: false, brakes: false, burn: 1 };
 
   const ITEMS = {
     mi:   { w: 0.45, h: 0.32, mass: 7,  price: 40,  color: '#e4572e' },
@@ -289,6 +291,13 @@
     }
 
     // ---- loading ----
+    // How many goods of a kind this order can load at most, and how many of them are not on the vehicle yet.
+    offered(type) {
+      const wanted = this.cargo.filter((i) => i.type === type).length;
+      return this.kit.stock ? Math.min(wanted, this.kit.stock[type] || 0) : wanted;
+    }
+    left(type) { return this.offered(type) - this.cargo.filter((i) => i.type === type && i.body).length; }
+
     canPlace(id, x, y, angle) {
       const shape = shapeOf(this.cargo[id].def);
       const xf = pl.Transform(Vec2(x, y), angle);
@@ -321,7 +330,7 @@
 
     place(id, x, y, angle) {
       const item = this.cargo[id];
-      if (this.phase !== 'load' || item.body || !this.canPlace(id, x, y, angle)) return false;
+      if (this.phase !== 'load' || item.body || this.left(item.type) < 1 || !this.canPlace(id, x, y, angle)) return false;
       this.addBody(item, x, y, angle);
       return true;
     }
@@ -435,13 +444,17 @@
     }
 
     // No overlap check: items at rest touch each other, which canPlace would refuse.
+    // → whether the whole stack is back. The depot may have run out of some of it.
     restore(stack) {
+      let whole = true;
       for (const s of stack) {
+        if (this.left(this.cargo[s.id].type) < 1) { whole = false; continue; }
         const p = this.chassis.getWorldPoint(Vec2(s.x, s.y));
         this.addBody(this.cargo[s.id], p.x, p.y, this.chassis.getAngle() + s.angle);
         // A strap that snapped on the last trip may leave fewer straps than this stack had.
         if (this.strapsLeft() > 0) this.cargo[s.id].strap = s.strap;
       }
+      return whole;
     }
 
     start() {
@@ -533,7 +546,7 @@
     // Gets the trip going again, for `seconds` on the clock.
     refill({ fuel = 0, energy = 0, seconds = 0 }) {
       this.fuel = Math.min(this.car.tank, this.fuel + fuel);
-      this.energy = Math.min(1, this.energy + energy);
+      this.energy = Math.max(this.energy, Math.min(1, this.energy + energy)); // a good evening gives more than 1
       this.time += seconds;
       this.stuck = null;
       this.standing = 0;
@@ -576,7 +589,7 @@
     // Fuel and energy used while on the road.
     spend() {
       if (this.fuel > 0) {
-        this.fuel = Math.max(0, this.fuel - this.throttle * this.car.fuelBurn * DT);
+        this.fuel = Math.max(0, this.fuel - this.throttle * this.car.fuelBurn * this.kit.burn * DT);
         if (!this.fuel) this.events.push({ type: 'empty' });
       }
       const before = this.energy;
@@ -588,7 +601,7 @@
     drink() {
       if (this.phase !== 'drive' || this.water < 1) return false;
       this.water--;
-      this.energy = Math.min(1, this.energy + TUNE.waterEnergy);
+      this.energy = Math.max(this.energy, Math.min(1, this.energy + TUNE.waterEnergy));
       return true;
     }
 
