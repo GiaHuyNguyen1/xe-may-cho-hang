@@ -98,11 +98,11 @@
 
   function go() {
     if (sim.phase !== 'load' || !Shop.canTake(purse, orderIndex) || !sim.cargo.some((i) => i.body)) return;
+    if (sim.spent()) { showSpent(); return; }
     stacks[stackKey()] = Shop.setOff(purse, orderIndex, sim);
     held = null;
     tying = false;
     track();
-    if (!sim.fuel) say(t('say.empty'));
     refresh();
   }
 
@@ -121,10 +121,30 @@
     return trip;
   }
 
+  // No fuel or no energy: the vehicle does not move until the player does something about it, before the start or on the road.
+  function showSpent() {
+    const spent = sim.spent(), loading = sim.phase === 'load', { name } = VEHICLES[purse.car];
+    keys.gas = keys.brake = false;
+    touches.clear();
+    const ways = Shop.rescues(purse, sim).map((w) => [
+      t(`spent.${w.id}`, { money: money(w.price), seconds: w.seconds, energy: percent(w.energy || 0) }), () => {
+        Shop.rescue(purse, orderIndex, sim, w.id);
+        $('result').hidden = true;
+        if (loading) { save(); go(); } else { track(); refresh(); }
+      }]);
+    const back = () => { if (!loading) { track(); closeTrip(); } open(orderIndex); };
+    showCard({
+      title: t(`spent.${spent}`),
+      note: [t(`spent.${spent}Note`, { car: name.toLowerCase(), fuel: one(sim.car.tank * Shop.RESCUE.can) }), loading ? '' : t('spent.backNote')].filter(Boolean).join(' '),
+      rows: [[t('wallet'), purse.money]],
+      buttons: [...(loading ? [[t('market'), openMarket]] : []), ...ways, [t(loading ? 'spent.close' : 'spent.back'), back]],
+    });
+  }
+
   // Starts the same order again, or ends the trip when nothing is left on the vehicle.
   // A trip that is lost anyway cannot be started again (Shop.closeTrip).
   function retry() {
-    if (sim.phase !== 'drive' || sim.tipping()) return;
+    if (sim.phase !== 'drive' || sim.tipping() || sim.stuck) return;
     track();
     if (sim.over()) { sim.stop(); refresh(); return; }
     const { pay, fine } = closeTrip();
@@ -1086,6 +1106,8 @@
       else if (e.type === 'snapped') say(t('say.snapped'));
       else if (e.type === 'empty') say(t('say.empty'), 2.5);
       else if (e.type === 'tired') say(t('say.tired'), 2.5);
+      else if (e.type === 'exhausted') say(t('say.exhausted'), 2.5);
+      else if (e.type === 'stuck') showSpent();
       else if (e.type === 'signal') say(t('say.signal'), 3);
       else if (e.type === 'fined') {
         const { limit } = sim.car, high = e.size.top > limit.top, k = high ? 'top' : 'behind';

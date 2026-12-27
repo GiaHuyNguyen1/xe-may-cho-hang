@@ -22,7 +22,10 @@
     earlyTipRate: 0.5,      // the same when the trip beats the level's `early` time
     dropRate: 0.5,          // penalty for a loaded item that does not arrive, share of its value
     lateRate: 0.2,          // penalty for a late trip, share of the delivered value
-    pushSpeed: 2.5,         // m/s: out of fuel, the rider pushes the bike
+    pushSpeed: 2.5,         // m/s: how slowly a vehicle rolls up to the police officer
+    stuckSpeed: 0.5,        // m/s: without fuel or energy, a vehicle slower than this is held where it is
+    spentDrag: 0.4,         // share of the braking that slows a vehicle without fuel or energy
+    stuckTime: 0.5,         // s it stands there before the trip waits for help
     tiring: 0.012,          // energy (0 to 1) lost per second on the road
     tiredBelow: 0.3,        // energy under which the rider brakes and rides worse
     tiredBrake: 0.5,        // share of the braking left at no energy
@@ -215,6 +218,8 @@
       this.arriveTime = null;
       this.flipped = false;
       this.throttle = 0;
+      this.stuck = null;        // 'fuel' or 'energy': stands on the road without it, and the clock waits for refill()
+      this.standing = 0;
       this.settle = 0;
       this.flipTime = 0;
       this.crashSpeed = 0;      // m/s: the speed before the vehicle began to tip over, for the hospital bill
@@ -522,22 +527,44 @@
     // 1 when rested, down to `atZero` when the rider has no energy left.
     strength(atZero) { return atZero + (1 - atZero) * Math.min(1, this.energy / TUNE.tiredBelow); }
 
+    // What the vehicle cannot drive without and has run out of: 'fuel', 'energy' or null.
+    spent() { return this.fuel <= 0 ? 'fuel' : this.energy <= 0 ? 'energy' : null; }
+
+    // Gets the trip going again, for `seconds` on the clock.
+    refill({ fuel = 0, energy = 0, seconds = 0 }) {
+      this.fuel = Math.min(this.car.tank, this.fuel + fuel);
+      this.energy = Math.min(1, this.energy + energy);
+      this.time += seconds;
+      this.stuck = null;
+      this.standing = 0;
+    }
+
+    watchSpent() {
+      const spent = this.spent();
+      if (!spent || this.over() || this.checking() || this.speed() > TUNE.stuckSpeed) this.standing = 0;
+      else if ((this.standing += DT) >= TUNE.stuckTime) {
+        this.stuck = spent;
+        this.events.push({ type: 'stuck' });
+      }
+    }
+
     drive(gas, brake) {
-      const { rear, front, kit, car } = this;
-      if (brake) {
+      const { rear, front, kit, car } = this, spent = this.phase === 'drive' && this.spent();
+      // Without fuel or energy it rolls out over a short distance and stands, also on a hill.
+      const drag = !spent ? 0 : this.speed() < TUNE.stuckSpeed ? 1 : TUNE.spentDrag;
+      if (brake || drag) {
         this.throttle = 0;
-        const torque = car.brake * (kit.brakes ? TUNE.brakesUp : 1) * this.strength(TUNE.tiredBrake);
+        const hold = brake * (kit.brakes ? TUNE.brakesUp : 1) * this.strength(TUNE.tiredBrake);
+        const torque = car.brake * Math.max(hold, drag);
         for (const w of [rear, front]) {
           w.joint.enableMotor(true);
           w.joint.setMotorSpeed(0);
-          w.joint.setMaxMotorTorque(torque * brake);
+          w.joint.setMaxMotorTorque(torque);
         }
         return;
       }
-      const top = this.fuel > 0
-        ? car.maxSpeed * (kit.engine ? TUNE.engineSpeed : 1) * this.strength(TUNE.tiredSpeed) : TUNE.pushSpeed;
-      // Out of fuel at speed: roll on, the motor would brake down to walking pace.
-      const pull = gas && (this.fuel > 0 || this.speed() < TUNE.pushSpeed);
+      const top = car.maxSpeed * (kit.engine ? TUNE.engineSpeed : 1) * this.strength(TUNE.tiredSpeed);
+      const pull = gas && !spent;
       this.throttle = pull ? Math.min(1, this.throttle + DT / TUNE.throttleRamp) : 0;
       front.joint.enableMotor(false);
       rear.joint.enableMotor(true);
@@ -552,9 +579,10 @@
         this.fuel = Math.max(0, this.fuel - this.throttle * this.car.fuelBurn * DT);
         if (!this.fuel) this.events.push({ type: 'empty' });
       }
-      const rested = this.energy >= TUNE.tiredBelow;
-      this.energy = Math.max(0, this.energy - TUNE.tiring * DT);
-      if (rested && this.energy < TUNE.tiredBelow) this.events.push({ type: 'tired' });
+      const before = this.energy;
+      this.energy = Math.max(0, before - TUNE.tiring * DT);
+      if (before >= TUNE.tiredBelow && this.energy < TUNE.tiredBelow) this.events.push({ type: 'tired' });
+      if (before > 0 && !this.energy) this.events.push({ type: 'exhausted' });
     }
 
     drink() {
@@ -565,7 +593,7 @@
     }
 
     step(input) {
-      if (this.phase === 'done') return;
+      if (this.phase === 'done' || this.stuck) return;
       const gas = !!(input && input.gas), brake = !!(input && input.brake);
       // In front of the officer the clock stands still: the check has its own time.
       if (this.phase === 'drive' && !(this.checking() && this.check.state === 'standing')) {
@@ -594,7 +622,7 @@
         this.phase = 'settle';
       } else if (this.phase === 'settle' && (this.settle += DT) >= TUNE.settleTime) {
         this.phase = 'done';
-      } else if (this.phase === 'drive') this.watchCheck();
+      } else if (this.phase === 'drive') { this.watchCheck(); this.watchSpent(); }
     }
 
     touchGround(item) {

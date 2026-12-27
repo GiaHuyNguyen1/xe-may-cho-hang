@@ -25,6 +25,9 @@
     billDays: 7,
     debtBills: 2,         // how many bills a player may still be in debt on, see debtDay(): on the next ones the game is lost
   };
+  // Out of fuel or energy on the road, see rescues(). can: the share of a tank that is brought. walk, call and rest: seconds
+  // on the clock of the order. fee: for the one who brings the fuel, times the tuning factor of the vehicle. energy: after a rest.
+  const RESCUE = { can: 0.25, walk: 20, call: 5, fee: 20, rest: 20, energy: 0.3 };
   // A day brings `perDay` orders. from: the day a road (in the order of LEVELS) opens.
   // rate: what an order pays on day 1, as a share of the price list in ITEMS. It goes up by `rise`
   // a day until day `riseUntil`, and each order is up to `spread` better or worse than that.
@@ -208,6 +211,35 @@
     order.clock = trip.clock;
     if (trip.over) order.done = { pay: trip.pay, delivered: trip.delivered, loaded: trip.loaded, mood: trip.mood };
     return trip;
+  }
+
+  // The ways on for a vehicle without fuel or a rider without energy, the first one is what most players want.
+  // Nobody is left on the road: a rest is free, and fuel is given on credit when the wallet is empty.
+  function rescues(p, sim) {
+    const spent = sim.spent();
+    if (spent === 'fuel') {
+      const fuel = sim.car.tank * RESCUE.can, price = Math.ceil(fuel * PRICES.fuel);
+      return [{ id: 'walk', price, seconds: RESCUE.walk, fuel },
+        { id: 'call', price: price + RESCUE.fee * CARS[p.car].tuning, seconds: RESCUE.call, fuel }];
+    }
+    if (!spent) return [];
+    const rest = { id: 'rest', price: 0, seconds: RESCUE.rest, energy: RESCUE.energy };
+    return sim.water ? [{ id: 'drink', price: 0, seconds: 0, energy: S.TUNE.waterEnergy }, rest] : [rest];
+  }
+
+  // Takes one of them, on the road or before the start of order number i.
+  function rescue(p, i, sim, id) {
+    const way = rescues(p, sim).find((w) => w.id === id);
+    if (!way) return false;
+    if (id === 'drink') sim.water--;
+    sim.refill(way);
+    p.money -= way.price;
+    p.today.market += way.price;
+    p.cars[p.car].fuel = sim.fuel;
+    p.energy = sim.energy;
+    p.water = sim.water;
+    p.orders[i].clock = sim.time;
+    return true;
   }
 
   // The part of a purse that all versions of the save have (see save.js).
@@ -500,5 +532,5 @@
   }
 
   return { PRICES, CARS, COMPANY, FAMILY, SCHOOL, DOCTOR, BREAKS, single, has, schoolDay, atSchool, familyNeeds, canJoin, join, dinner, sleepEnergy, RIDERS, CLOTHES, wardrobe, wear, ORDERS, HOMES, LOAN, HOSPITAL_ENERGY, downPayment, weeklyPart, rentedRoom, newPurse, morning, isWallet, isPurse, canTake, nextOrder, orderValue, crashBill, trackTrip, closeTrip,
-    cleanName, nameFits, companyNeeds, canOpen, openCompany, contract, maxWorkers, wage, canHire, debtDay, kit, look, goods, buy, hire, fire, ride, fits, idleCars, bills, bestPay, eaters, mealPrice, canCook, cook, wakeUp, endDay, CHECK, checkChance, setOff };
+    cleanName, nameFits, companyNeeds, canOpen, openCompany, contract, maxWorkers, wage, canHire, debtDay, kit, look, goods, buy, hire, fire, ride, fits, idleCars, bills, bestPay, eaters, mealPrice, canCook, cook, wakeUp, endDay, CHECK, checkChance, RESCUE, rescues, rescue, setOff };
 });
